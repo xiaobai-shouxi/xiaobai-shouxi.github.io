@@ -4371,7 +4371,11 @@ const ETF_DEF = ['513850', '159577', '513870', '159696', '159660', '513390', '51
 const etfDefault = () => ({ list: ETF_DEF.slice(), cur: ETF_DEF[0], auto: true, sort: 'prem', dir: 1, ov: {} });
 let E, EC;
 try { E = Object.assign(etfDefault(), JSON.parse(localStorage.getItem(ETF_KEY) || '{}')); } catch { E = etfDefault(); }
-if (!E.sort || E.sort === 'def') { E.sort = 'prem'; E.dir = 1; }
+/* 旧版本点开「溢价」会存成从高到低,只纠正这一次 */
+if (E.sortV !== 2) {
+  if (!E.sort || E.sort === 'def' || (E.sort === 'prem' && !(E.dir > 0))) { E.sort = 'prem'; E.dir = 1; }
+  E.sortV = 2;
+}
 try { EC = Object.assign({ f: {}, kl: {}, fx: {} }, JSON.parse(localStorage.getItem(ETF_CKEY) || '{}')); } catch { EC = { f: {}, kl: {}, fx: {} }; }
 const eSave = () => localStorage.setItem(ETF_KEY, JSON.stringify(E));
 const eCache = () => { try { localStorage.setItem(ETF_CKEY, JSON.stringify(EC)); } catch {} };
@@ -4437,8 +4441,6 @@ async function tqKline(sym, n) {
   const d = r?.data?.[sym] || Object.values(r?.data || {})[0] || {};
   return (d.qfqday || d.day || []).map(x => [x[0], +x[2]]).filter(x => x[1] > 0);
 }
-const lastOnOrBefore = (map, D) => { let best = null, bd = ''; for (const k in map) if (k <= D && k > bd) { bd = k; best = map[k]; } return best; };
-
 /* 本轮高点:从最近一个已确认显著低点之后的最高收盘价。回撤达到 R 且没再创新高,高点确认;收盘突破则取消并更新 */
 const SWING_R = 0.15, SWING_N = 800;
 async function etfMaBars(code) {
@@ -4564,21 +4566,34 @@ async function etfQuotes() {
   } finally { await nqP; }
 }
 
-/* 基准价 = 基金净值日当天的美股收盘价,不能简单用昨收:净值常晚一天公布 */
+/* 基准价 = 这份官方净值对应的美股收盘:净值日当天,休市就用之前最近一个交易日。
+   隔一个周末或假期可以,再远的旧收盘不能拿来当「当前涨跌」。 */
+const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const nearBefore = (map, D, gap) => {
+  let bd = '', v = null;
+  for (const k in map || {}) if (k <= D && k > bd) { bd = k; v = map[k]; }
+  return bd && dayGap(bd, D) <= gap ? v : null;
+};
+const fxAt = D => EC.fx[D] > 0 ? EC.fx[D] : nearBefore(EC.fx, D, 4);
+function etfPrevSession(qDate) {
+  let prev = '';
+  for (const d of EC.cal?.d || []) if (d < qDate && d > prev) prev = d;
+  return prev;
+}
 function etfBase(s, D) {
   const q = EL.q[s];
-  if (!q) return null;
+  if (!q || !D) return null;
   if (q.date === D) return q.price;
-  const cal = EC.cal?.d || [], i = cal.indexOf(q.date);
-  if ((i > 0 && cal[i - 1] === D) || (i < 0 && cal.at(-1) === D && q.date > D)) return q.prev;
-  return EC.kl[s] ? lastOnOrBefore(EC.kl[s], D) : null;
+  const prevD = etfPrevSession(q.date);
+  if (q.prev > 0 && prevD && prevD <= D && D < q.date && dayGap(prevD, D) <= 4) return q.prev;
+  const px = nearBefore(EC.kl[s], D, 4);
+  return px > 0 ? px : null;
 }
 async function etfBases() {
   if (EC.cal?.day !== TODAY) { try { EC.cal = { day: TODAY, d: (await tqKline('usQQQ.OQ', 15)).map(x => x[0]) }; } catch {} }
   const ds = [...new Set(E.list.map(c => EC.f[c]?.navD).filter(Boolean))];
-  if (ds.some(D => !EC.fx[D])) {
-    try { (await tqKline('whUSDCNY', 30)).forEach(([d, c]) => { if (ds.includes(d) || !EC.fx[d]) EC.fx[d] = c; }); } catch {}
-    ds.forEach(D => { if (!EC.fx[D]) { const v = lastOnOrBefore(EC.fx, D); if (v) EC.fx[D] = v; } });
+  if (ds.some(D => !(fxAt(D) > 0))) {
+    try { (await tqKline('whUSDCNY', 30)).forEach(([d, c]) => { EC.fx[d] = c; }); } catch {}
   }
   const miss = new Set();
   E.list.forEach(c => {
@@ -4616,9 +4631,12 @@ function etfCalc(code) {
   }
   o.exp = etfExp(code); o.W = W;
   const rest = Math.max(0, o.exp - W), px = etfProxy(f), pq = EL.q[px], pb = etfBase(px, D);
-  const pret = pq && pb ? pq.price / pb - 1 : 0;
-  if (rest > 0.01) { o.rest = { s: px, w: rest, q: pq, base: pb, ret: pq && pb ? pret : null, con: rest / 100 * pret }; sr += rest / 100 * pret; }
-  const fb = EC.fx[D], fr = fb && EL.fx ? EL.fx / fb - 1 : 0;
+  const pret = pq && pb ? pq.price / pb - 1 : null;
+  if (rest > 0.01) {
+    o.rest = { s: px, w: rest, q: pq, base: pb, ret: pret, con: pret === null ? null : rest / 100 * pret };
+    if (pret !== null) sr += rest / 100 * pret;
+  }
+  const fb = fxAt(D), fr = fb && EL.fx ? EL.fx / fb - 1 : 0;
   o.fxb = fb; o.sr = sr; o.fr = fr;
   o.est = f.nav * (1 + sr) * (1 + fr);
   o.chg = o.est / f.nav - 1;
@@ -4759,7 +4777,7 @@ function renderEtf() {
   all.forEach(x => (groups[x.g] ||= []).push(x));
   const best = {};
   for (const g in groups) { const c = groups[g].filter(x => x.p != null); if (groups[g].length > 1 && c.length) best[g] = c.reduce((a, b) => b.p < a.p ? b : a); }
-  const sortBar = ETF_SORTS.map(([k, n]) => `<button class="chip${E.sort === k ? ' active' : ''}" data-efs="${k}">${n}${E.sort === k && k !== 'def' ? ((E.dir || -1) < 0 ? ' ↓' : ' ↑') : ''}</button>`).join('');
+  const sortBar = ETF_SORTS.map(([k, n]) => `<button class="chip${E.sort === k ? ' active' : ''}" data-efs="${k}">${n}${E.sort === k && k !== 'def' ? (k === 'prem' ? ((E.dir || -1) < 0 ? ' 高→低' : ' 低→高') : ((E.dir || -1) < 0 ? ' ↓' : ' ↑')) : ''}</button>`).join('');
   const o = all.find(x => x.code === E.cur) || all[0];
   const t = EL.t ? new Date(EL.t) : null;
   const okN = all.filter(x => x.est).length;
