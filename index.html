@@ -855,6 +855,7 @@
   .ef-trio b small { font-size: 16px; font-weight: 600; margin-right: 2px; color: var(--muted); }
   .ef-trio b i { font-style: normal; font-size: 13px; font-weight: 600; }
   .ef-trio em { display: block; font-style: normal; font-size: 12px; color: var(--muted-2); } .ef-trio em i { font-style: normal; }
+  .ef-trio .ef-tm { margin-left: 8px; font-style: normal; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-2); vertical-align: middle; }
   .ef-trio em .pm { font-size: 12px; margin-left: 2px; }
   .ef-trio .vt { margin-top: 5px; font-weight: 600; }
   .ef-trio .pv.l1 { border-color: rgba(52,211,153,.35); } .ef-trio .pv.l1 .vt { color: #6ee7b7; }
@@ -4807,8 +4808,8 @@ function renderEtf() {
       <div class="ef-hd"><b>${esc(etfShort(o.name))}</b><span class="c">${o.code}</span><span class="ef-grp">${esc(o.g)}</span></div>
       <div class="ef-trio">
         <div class="key"><span>${o.iopv ? '实时净值' : '估算参考净值(人民币)'}<i class="qtip" tabindex="0" data-tip="${o.iopv ? '<b>交易所盘中公布的参考净值</b>交易时段大约每 15 秒更新,就是券商里的实时净值(IOPV)。旁边的涨跌用的就是这个数,相对上一笔官方净值。<p>官方净值一天才公布一次,日期会停在上一个公布日。成分股和汇率的拆解在下面的明细里。</p>' : '<b>还没有拿到交易所实时净值</b>这是用最近一次官方净值,按持仓和汇率推出来的。开盘后会换成交易所 IOPV。'}" >?</i></span><b class="num"><small>¥</small>${(o.iopv || o.est) ? (o.iopv || o.est).toFixed(4) : '—'}</b>
-          <em>${o.iopv ? `${o.tm ? o.tm + ' · ' : ''}${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值 ${nf(f.nav, 4)}` : `基于 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值 ${nf(f.nav, 4)} 推算`}</em></div>
-        <div><span>${o.iopv ? '净值涨跌' : '估算涨跌'}<i class="qtip" tabindex="0" data-tip="${o.iopv ? '<b>和左边是同一个数</b>实时净值相对上一笔官方净值涨了多少,基金公司按真实持仓计算。' : '<b>还没有交易所实时净值</b>这是用季报持仓和汇率,相对最近一次官方净值推的。开盘后会换成实时净值。下面拆成股票和汇率。'}" >?</i></span><b class="num ${cls(o.iopv ? o.ichg : (o.est ? o.chg : null))}">${o.iopv ? sgn(o.ichg, 3) : (o.est ? sgn(o.chg, 3) : '—')}</b>
+          ${o.iopv ? '' : `<em>基于 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值 ${nf(f.nav, 4)} 推算</em>`}</div>
+        <div><span>${o.iopv ? '净值涨跌' : '估算涨跌'}<i class="qtip" tabindex="0" data-tip="${o.iopv ? '<b>和左边是同一个数</b>实时净值相对上一笔官方净值涨了多少,基金公司按真实持仓计算。' : '<b>还没有交易所实时净值</b>这是用季报持仓和汇率,相对最近一次官方净值推的。开盘后会换成实时净值。下面拆成股票和汇率。'}" >?</i>${o.tm ? `<i class="ef-tm">${o.tm}</i>` : ''}</span><b class="num ${cls(o.iopv ? o.ichg : (o.est ? o.chg : null))}">${o.iopv ? sgn(o.ichg, 3) : (o.est ? sgn(o.chg, 3) : '—')}</b>
           <em>${o.iopv ? `相对 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值` : (o.est ? `股票 <i class="${cls(o.sr)}">${pp(o.sr)}</i> · 汇率 <i class="${cls(o.fp)}">${pp(o.fp)}</i>` : '等待行情')}</em></div>
         <div class="pv ${lv}"><span>ETF 二级市场价格<i class="qtip" tabindex="0" data-tip="<b>比的是昨天的收盘价</b>交易所里的成交价,「较昨收」是今天相对昨天收盘涨跌多少。你实际买到的是这个价,不是左边的净值。<p>两者的差距就是下面的溢价。溢价变小的时候,哪怕净值在涨,这个价格也会下跌。</p>">?</i></span><b class="num"><small>¥</small>${o.price ? o.price.toFixed(3) : '—'} <i class="${cls(o.mchg)}">${o.mchg == null || !isFinite(o.mchg) ? '—' : '较昨收 ' + sgn(o.mchg)}</i></b>
           <em>${o.pe ? '估算溢价(暂无 IOPV)' : '官方溢价(对 IOPV)'}${o.p != null && o.p < 0 ? ' · 折价' : ''} <span class="pm ${lv}">${o.p == null ? '—' : sgn(o.p, 3)}</span></em>
