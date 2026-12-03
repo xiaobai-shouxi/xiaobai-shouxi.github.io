@@ -666,10 +666,11 @@
   .pl-tb i { display: block; height: 100%; }
   .pl-tb i.g, .pl-tb i.qa { background: #34d399; } .pl-tb i.y, .pl-tb i.qc { background: #facc15; } .pl-tb i.r, .pl-tb i.qd { background: #f87171; } .pl-tb i.qb { background: #60a5fa; }
   .pl-act { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-  .pl-act > span:nth-child(2) { font-size: 11px; line-height: 1.35; color: var(--muted-2); }
+  .pl-act > span.pl-rs { font-size: 11px; line-height: 1.35; color: var(--muted-2); }
   .pl-lad { font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .pl-lad b { font-weight: 650; color: var(--muted); }
-  .pl-lad b.on { color: #fde047; }
+  .pl-lad b { font-weight: 650; color: var(--text); }
+  .pl-lad b.was { color: var(--muted-2); font-weight: 500; }
+  .pl-lad b.was i { margin-left: 3px; font-style: normal; font-size: 10px; }
   .pl-grid { font-size: 11px; line-height: 1.45; color: var(--text); }
   .pl-grid em { display: block; font-style: normal; color: var(--muted-2); }
   .pl-ap { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
@@ -1480,12 +1481,12 @@ const fx = cur => cur === 'CNY' || !cur ? 1 : (S.settings.fx[cur] || 1);
 
 /* ---------- 网络:JSONP / script 注入,本地双击打开也能用 ---------- */
 let seq = 0;
-function jsonp(url, cbParam = 'callback') {
+function jsonp(url, cbParam = 'callback', ms = 12000) {
   return new Promise((resolve, reject) => {
     const cb = '__xb' + (++seq) + Date.now();
     const s = document.createElement('script');
     const done = () => { clearTimeout(timer); window[cb] = () => {}; s.remove(); };
-    const timer = setTimeout(() => { done(); reject(new Error('请求超时')); }, 12000);
+    const timer = setTimeout(() => { done(); reject(new Error('请求超时')); }, ms);
     let got = false;
     window[cb] = data => { got = true; done(); resolve(data); };
     s.onerror = () => { done(); reject(new Error('网络错误')); };
@@ -1494,17 +1495,92 @@ function jsonp(url, cbParam = 'callback') {
     document.head.appendChild(s);
   });
 }
-function loadScript(url, charset) {
+function loadScript(url, charset, ms = 12000) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
     if (charset) s.charset = charset;
-    const timer = setTimeout(() => { s.remove(); reject(new Error('请求超时')); }, 12000);
+    const timer = setTimeout(() => { s.remove(); reject(new Error('请求超时')); }, ms);
     s.onload = () => { clearTimeout(timer); s.remove(); resolve(); };
     s.onerror = () => { clearTimeout(timer); s.remove(); reject(new Error('网络错误')); };
     s.src = url;
     document.head.appendChild(s);
   });
 }
+/* 同一份行情换地址。失败的源冷却一会儿,下一轮先走还能通的;冷却名单空了再回头试。 */
+const srcCool = {};
+const srcOpen = id => !(srcCool[id] > Date.now());
+const srcBad = (id, ms = 45000) => { srcCool[id] = Date.now() + ms; };
+const srcOk = id => { srcCool[id] = 0; };
+async function trySrc(list, run) {
+  const order = [...list.filter(x => srcOpen(x.id)), ...list.filter(x => !srcOpen(x.id))];
+  let err;
+  for (const x of order) {
+    try {
+      const v = await run(x);
+      if (v == null || v === false) { srcBad(x.id); continue; }
+      srcOk(x.id);
+      return v;
+    } catch (e) { srcBad(x.id); err = e; }
+  }
+  if (err) throw err;
+  return null;
+}
+const QT_SRC = [
+  { id: 'qt', host: 'qt.gtimg.cn' },
+  { id: 'sqt', host: 'web.sqt.gtimg.cn' },
+  { id: 'sqt2', host: 'sqt.gtimg.cn' },
+];
+const qtRaw = sym => { const i = sym.indexOf('.'); return i < 0 ? window['v_' + sym] : window['v_' + sym.slice(0, i)]?.[sym.slice(i + 1)]; };
+function qtClear(syms) {
+  syms.forEach(s => {
+    const i = s.indexOf('.');
+    if (i < 0) { window['v_' + s] = undefined; return; }
+    const a = s.slice(0, i), b = s.slice(i + 1), o = window['v_' + a];
+    if (!o || typeof o !== 'object') window['v_' + a] = {};
+    else delete o[b];
+  });
+}
+async function qtBatch(syms) {
+  if (!syms.length) return false;
+  const ok = await trySrc(QT_SRC, async src => {
+    qtClear(syms);
+    await loadScript('https://' + src.host + '/q=' + syms.join(',') + '&_=' + Date.now(), 'gbk', 8000);
+    return syms.some(s => +String(qtRaw(s) || '').split('~')[3] > 0) ? true : null;
+  });
+  return !!ok;
+}
+/* 东财主域名 push2 会空响应,固定走这三台。坏的冷却 45 秒,三台都在冷却时再回头试。 */
+const EM_HOSTS = [
+  { id: 'em:dy', host: 'push2dycalc.eastmoney.com' },
+  { id: 'em:7', host: '7.push2.eastmoney.com' },
+  { id: 'em:11', host: '11.push2.eastmoney.com' },
+];
+const emSec = (mk, code) => {
+  if (mk === 'US') return '105.' + code;
+  if (mk === 'HK') return '116.' + String(code).replace(/\D/g, '').padStart(5, '0');
+  if (mk === 'A' || mk === 'F') { const c = String(code).replace(/\D/g, '').padStart(6, '0'); return (/^[569]/.test(c) ? '1.' : '0.') + c; }
+  return '';
+};
+const emList = diff => Array.isArray(diff) ? diff : diff && typeof diff === 'object' ? Object.values(diff) : [];
+async function emDiff(secids) {
+  const uniq = [...new Set(secids.filter(Boolean))];
+  const out = [];
+  for (let i = 0; i < uniq.length; i += 30) {
+    const part = uniq.slice(i, i + 30);
+    const q = '/api/qt/ulist.np/get?fltt=2&np=1&secids=' + part.join(',') + '&fields=f2,f3,f6,f9,f12,f13,f14,f18,f23,f124&invt=2';
+    try {
+      const diff = await trySrc(EM_HOSTS, async h => {
+        const d = await jsonp('https://' + h.host + q + '&_=' + Date.now(), 'cb', 8000);
+        const rows = emList(d?.data?.diff);
+        return rows.some(x => +x.f2 > 0) ? rows : null;
+      });
+      if (diff) out.push(...diff);
+    } catch {}
+  }
+  return out;
+}
+const ymdIn = (ms, tz) => { const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)); const g = k => p.find(x => x.type === k).value; return `${g('year')}-${g('month')}-${g('day')}`; };
+const hmIn = (ms, tz) => { const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)); const g = k => p.find(x => x.type === k).value; return `${g('hour')}:${g('minute')}`; };
 function emUrl(base, report, filter, sort) {
   const q = new URLSearchParams({ reportName: report, columns: 'ALL', filter, pageSize: '80', pageNumber: '1', sortColumns: sort, sortTypes: '-1', source: 'WEB', client: 'WEB' });
   return base + '?' + q.toString();
@@ -1512,20 +1588,39 @@ function emUrl(base, report, filter, sort) {
 
 async function fetchQuotes(keys) {
   const syms = keys.map(k => { const [mk, code] = k.split(':'); return tqSym(mk, code); });
-  await loadScript('https://qt.gtimg.cn/q=' + [...syms, 'whUSDCNY', 'whHKDCNY'].join(',') + '&_=' + Date.now(), 'gbk');
-  keys.forEach((k, i) => {
-    const raw = window['v_' + syms[i]];
-    if (!raw) return;
-    const a = String(raw).split('~');
-    if (a.length < 40 || !(+a[3] > 0)) return;
-    const mk = k.split(':')[0];
-    C.quotes[k] = { name: a[1], price: +a[3], prev: +a[4], chg: +a[32] / 100, pe: +a[39], pb: (mk === 'A' || mk === 'F') ? +a[46] : NaN, sym: a[2], t: Date.now() };
-  });
-  if (S.settings.fxAuto) {
-    const u = +String(window.v_whUSDCNY || '').split('~')[3], h = +String(window.v_whHKDCNY || '').split('~')[3];
-    if (u > 0) S.settings.fx.USD = u;
-    if (h > 0) S.settings.fx.HKD = h;
+  let loaded = false;
+  try { loaded = await qtBatch([...syms, 'whUSDCNY', 'whHKDCNY']); } catch { loaded = false; }
+  const got = new Set();
+  if (loaded) {
+    keys.forEach((k, i) => {
+      const raw = qtRaw(syms[i]);
+      if (!raw) return;
+      const a = String(raw).split('~');
+      if (a.length < 40 || !(+a[3] > 0)) return;
+      const mk = k.split(':')[0];
+      C.quotes[k] = { name: a[1], price: +a[3], prev: +a[4], chg: +a[32] / 100, pe: +a[39], pb: (mk === 'A' || mk === 'F') ? +a[46] : NaN, sym: a[2], t: Date.now() };
+      got.add(k);
+    });
+    if (S.settings.fxAuto) {
+      const u = +String(window.v_whUSDCNY || '').split('~')[3], h = +String(window.v_whHKDCNY || '').split('~')[3];
+      if (u > 0) S.settings.fx.USD = u;
+      if (h > 0) S.settings.fx.HKD = h;
+    }
   }
+  const miss = keys.filter(k => !got.has(k));
+  if (miss.length) {
+    const items = miss.map(k => { const [mk, code] = k.split(':'); const sec = emSec(mk, code); return sec ? { k, sec } : null; }).filter(Boolean);
+    const by = {};
+    (await emDiff(items.map(x => x.sec))).forEach(x => { by[x.f13 + ':' + x.f12] = x; });
+    for (const it of items) {
+      const i = it.sec.indexOf('.'), x = by[it.sec.slice(0, i) + ':' + it.sec.slice(i + 1)];
+      if (!(+x?.f2 > 0)) continue;
+      const mk = it.k.split(':')[0], prev = +x.f18, px = +x.f2;
+      C.quotes[it.k] = { name: x.f14, price: px, prev, chg: isFinite(+x.f3) ? +x.f3 / 100 : (prev > 0 ? px / prev - 1 : 0), pe: +x.f9 > 0 ? +x.f9 : NaN, pb: (mk === 'A' || mk === 'F') && +x.f23 > 0 ? +x.f23 : NaN, sym: x.f12, t: (+x.f124 || 0) * 1000 || Date.now() };
+      got.add(it.k);
+    }
+  }
+  if (!got.size) throw new Error('行情源都不可用');
 }
 
 /* 统一的分红事件结构:ps 每股税前派息(原币种) cur 币种 rec 登记日 ex 除息日 pay 派息日 */
@@ -3413,6 +3508,19 @@ const KL_SRC = [
   { host: 'ifzq.gtimg.cn/appstock', bad: false },
   { sina: true, bad: false },
 ];
+/* 换 K 线地址,但不动 KL_SRC.bad。那份标记是周线自己的,一次超时不能把后面的周线源关掉。 */
+async function qqScript(makeUrl) {
+  const list = KL_SRC.filter(s => !s.sina).map(s => ({ id: 'kl:' + s.host, host: s.host }));
+  try {
+    return await trySrc(list, async src => {
+      const v = '__xbq' + (++seq);
+      try {
+        await loadScript(makeUrl(src.host, v), undefined, 8000);
+        return window[v]?.data ? window[v] : null;
+      } finally { try { delete window[v]; } catch {} }
+    });
+  } catch { return null; }
+}
 async function klFrom(src, sym, n, per) {
   const v = '__xbp' + (++seq);
   try {
@@ -3487,9 +3595,8 @@ async function poolMacro() {
   const y10 = rs.flatMap(r => r?.result?.data || []).map(x => [dd(x.SOLAR_DATE), +x.EMM00166466]).filter(x => x[1] > 0).reverse();
   if (y10.length) { m.y10 = y10; m.yt = 10; }
   const day = async sym => {
-    const v = '__xbm' + (++seq);
-    try { await loadScript(`https://web.ifzq.gtimg.cn/appstock/app/kline/kline?_var=${v}&param=${sym},day,,,640`); return new Map((window[v]?.data?.[sym]?.day || []).map(x => [x[0], +x[5]])); }
-    finally { try { delete window[v]; } catch {} }
+    const r = await qqScript((host, v) => `https://${host}/app/kline/kline?_var=${v}&param=${sym},day,,,640`);
+    return new Map((r?.data?.[sym]?.day || []).map(x => [x[0], +x[5]]));
   };
   const [a, b, c] = [await day('sh000922'), await day('sh000001'), await day('sz399106')];
   const ds = [...a.keys()].filter(d => b.get(d) > 0 && c.get(d) > 0).sort();
@@ -4126,8 +4233,11 @@ function renderPool() {
   const ACT = { buy: '可以买', near: '接近', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
   const ladHtml = o => {
     if (!o.lad) return '';
-    const rung = (price, rate) => `<b class="${o.q?.price > 0 && o.q.price <= price ? 'on' : ''}">${px(price)} (${(rate * 100).toFixed(1)}%)</b>`;
-    return `<span class="pl-lad" title="按这只股票当前股息率向下取 0.5% 一档。亮起表示现价已经到了这一档，不是买入指令">${rung(o.lad.p1, o.lad.r1)} | ${rung(o.lad.p2, o.lad.r2)}</span>`;
+    const rung = (price, rate) => {
+      const was = o.q?.price > 0 && o.q.price <= price;
+      return `<b class="${was ? 'was' : ''}">${(rate * 100).toFixed(1)}% ${px(price)}${was ? '<i>已过</i>' : ''}</b>`;
+    };
+    return `<span class="pl-lad" title="股息刻度，不是买入线。已过表示现价已经低于这一档">${rung(o.lad.p1, o.lad.r1)} | ${rung(o.lad.p2, o.lad.r2)}</span>`;
   };
   const gridHtml = o => {
     if (!o.grid) return '';
@@ -4143,7 +4253,9 @@ function renderPool() {
     const qual = `<span class="pl-et" title="${esc(qTip(o))}"><em>公司质量</em><b class="pl-tp ${qc}">${Q != null ? Q.toFixed(0) : '—'}${qn ? `<small>${qn}</small>` : ''}${o.qual?.low ? '<small>置信度低</small>' : ''}</b>${Q != null ? `<span class="pl-tb"><i class="${qc}" style="width:${Q.toFixed(0)}%"></i></span>` : ''}</span>`;
     const badge = o.cl.c === 'k' ? distressTip(o) : ACT[act.a];
     const bcls = o.cl.c === 'k' ? 'distress' : act.a;
-    return `<td class="pl-ev lg"><div class="pl-eg">${qual}<span class="pl-act"><span class="pl-ap ${bcls}">${badge}</span><span>${esc(act.t)}</span>${gridHtml(o)}${ladHtml(o)}</span></div></td>`;
+    const gapNote = /^差 [\d.]+% · (.+)$/.exec(act.t || '');
+    const reason = gapNote ? gapNote[1] : act.t;
+    return `<td class="pl-ev lg"><div class="pl-eg">${qual}<span class="pl-act"><span class="pl-ap ${bcls}">${badge}</span>${reason ? `<span class="pl-rs">${esc(reason)}</span>` : ''}${gridHtml(o)}${ladHtml(o)}</span></div></td>`;
   };
   const COLS = ['名称', '<span title="最近完整会计年度的每股分红(中期 + 年度)÷ 现价。盘中用实时价，收盘后用收盘价">股息率</span>', '<span title="股息率 − 10 年国债收益率,分位按近 36 个月"><span class="lg">股息率−国债</span><span class="sh">利差</span></span>', '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷和困境观察的买入线上锁，困境股另看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="公司质量 0–100,80 以上优秀 · 结论:什么时候可以持有">综合评估</span></span>'];
   const rowOf = o => nmCell(o) + yCell(o) + sprCell(o) + posCell(o) + evalCell(o);
@@ -4387,8 +4499,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const etfSnap = () => etfSnapP ||= loadScript('etf/holdings.js').catch(() => {}).then(() => window.ETF_SNAP?.funds || {});
 let fmChain = Promise.resolve();
 function fm(path, code) {
-  const run = fmChain.then(() => jsonp(`https://fundmobapi.eastmoney.com/${path}.ashx?FCODE=${code}&deviceid=xb&plat=Iphone&product=EFund&version=6.0`))
-    .then(r => { if (!r || r.Datas == null) throw new Error(r?.ErrMsg || '接口无数据'); return r; });
+  const once = () => jsonp(`https://fundmobapi.eastmoney.com/${path}.ashx?FCODE=${code}&deviceid=xb&plat=Iphone&product=EFund&version=6.0`, 'callback', 8000);
+  const run = fmChain.then(async () => {
+    let r = await once().catch(() => null);
+    if (!r || r.Datas == null) { await wait(400); r = await once(); }
+    if (!r || r.Datas == null) throw new Error(r?.ErrMsg || '接口无数据');
+    return r;
+  });
   fmChain = run.catch(() => {}).then(() => wait(400));
   return run;
 }
@@ -4433,21 +4550,17 @@ async function etfLoadFund(code, force) {
 }
 
 async function tqKline(sym, n) {
-  const v = '__xbk' + (++seq);
-  const url = sym.startsWith('us')
-    ? `https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?_var=${v}&param=${sym},day,,,${n},qfq`
-    : `https://web.ifzq.gtimg.cn/appstock/app/kline/kline?_var=${v}&param=${sym},day,,,${n}`;
-  await loadScript(url);
-  const r = window[v]; try { delete window[v]; } catch {}
+  const r = await qqScript((host, v) => sym.startsWith('us')
+    ? `https://${host}/app/usfqkline/get?_var=${v}&param=${sym},day,,,${n},qfq`
+    : `https://${host}/app/kline/kline?_var=${v}&param=${sym},day,,,${n}`);
   const d = r?.data?.[sym] || Object.values(r?.data || {})[0] || {};
   return (d.qfqday || d.day || []).map(x => [x[0], +x[2]]).filter(x => x[1] > 0);
 }
 /* 本轮高点:从最近一个已确认显著低点之后的最高收盘价。回撤达到 R 且没再创新高,高点确认;收盘突破则取消并更新 */
 const SWING_R = 0.15, SWING_N = 800;
 async function etfMaBars(code) {
-  const sym = tqSym('F', code), v = '__xbma' + (++seq);
-  await loadScript(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?_var=${v}&param=${sym},day,,,${SWING_N},qfq`);
-  const r = window[v]; try { delete window[v]; } catch {}
+  const sym = tqSym('F', code);
+  const r = await qqScript((host, v) => `https://${host}/app/fqkline/get?_var=${v}&param=${sym},day,,,${SWING_N},qfq`);
   const d = r?.data?.[sym] || {};
   return (d.qfqday || d.day || []).map(x => [x[0], +x[2]]).filter(x => x[0] && x[1] > 0);
 }
@@ -4498,13 +4611,27 @@ function etfBias(code, price) {
   return { n: done.length, high: high[1], highDate: high[0], low: low?.p ?? done[0][1], lowDate: low?.d || done[0][0], confirmed: last <= high[1] * (1 - R), bias: price / high[1] - 1 };
 }
 
-/* 迷你纳指主连:CME 小型纳指当月连续,和券商里的 NQ0W 主连是同一类合约。大数字用最新价,涨跌由最新价对上一结算价现算 */
+/* 迷你纳指主连:CME 小型纳指当月连续,和券商里的 NQ0W 主连是同一类合约。大数字用最新价,涨跌由最新价对上一结算价现算。
+   东财分机都空时改用腾讯 fuNQ,价格可能晚几分钟,也比卡片停在「等待最新价」强。 */
 async function etfNq() {
+  const q = '/api/qt/stock/get?secid=103.NQ00Y&fields=f43,f58,f60,f86&invt=2&fltt=2';
   try {
-    const r = await jsonp('https://push2.eastmoney.com/api/qt/stock/get?secid=103.NQ00Y&fields=f43,f58,f60,f86&invt=2&fltt=2&_=' + Date.now(), 'cb');
+    const r = await trySrc(EM_HOSTS, async h => {
+      const d = await jsonp('https://' + h.host + q + '&_=' + Date.now(), 'cb', 8000);
+      return +d?.data?.f43 > 0 ? d : null;
+    });
     const d = r?.data, px = +d?.f43, prev = +d?.f60;
+    if (px > 0) {
+      EL.nq = { px, prev, chg: prev > 0 ? px / prev - 1 : null, t: (+d.f86 || 0) * 1000 || Date.now() };
+      paintNq();
+      return;
+    }
+  } catch {}
+  try {
+    if (!await qtBatch(['fuNQ'])) return;
+    const a = String(qtRaw('fuNQ') || '').split('~'), px = +a[3], prev = +a[4];
     if (!(px > 0)) return;
-    EL.nq = { px, prev, chg: prev > 0 ? px / prev - 1 : null, t: (+d.f86 || 0) * 1000 || Date.now() };
+    EL.nq = { px, prev, chg: prev > 0 ? px / prev - 1 : null, t: Date.now() };
     paintNq();
   } catch {}
 }
@@ -4544,25 +4671,61 @@ async function etfQuotes() {
   try {
   const us = new Set();
   E.list.forEach(c => { etfRows(c).forEach(r => us.add(r.s)); us.add(etfProxy(EC.f[c] || {})); });
-  const syms = [...E.list.map(c => tqSym('F', c)), ...[...us].map(s => 'us' + s), 'whUSDCNY'];
-  // 腾讯对 BRK.B 这类代码返回 v_usBRK.B="…",得先备好对象,否则整段脚本报错
-  syms.forEach(s => { const [a, b] = s.split('.'); window['v_' + a] = b ? {} : undefined; });
-  for (let i = 0; i < syms.length; i += 60) await loadScript('https://qt.gtimg.cn/q=' + syms.slice(i, i + 60).join(',') + '&_=' + Date.now(), 'gbk');
-  E.list.forEach(c => {
-    const a = String(window['v_' + tqSym('F', c)] || '').split('~');
-    // a[78] 交易所实时 IOPV,a[81] 交易所口径的上一日单位净值
-    if (+a[3] > 0) {
+  const etfSym = c => tqSym('F', c), usSym = s => 'us' + s;
+  const syms = [...E.list.map(etfSym), ...[...us].map(usSym), 'whUSDCNY'];
+  let loaded = false;
+  try {
+    for (let i = 0; i < syms.length; i += 60) loaded = await qtBatch(syms.slice(i, i + 60)) || loaded;
+  } catch { /* 腾讯三台都空,下面改东财 */ }
+  const gotE = new Set(), gotU = new Set();
+  if (loaded) {
+    E.list.forEach(c => {
+      const a = String(window['v_' + etfSym(c)] || '').split('~');
+      // a[78] 交易所实时 IOPV,a[81] 交易所口径的上一日单位净值
+      if (!(+a[3] > 0)) return;
       const rawT = String(a[30] || '').trim();
       EL.etf[c] = { price: +a[3], prev: +a[4], chg: +a[32] / 100, amt: +a[37] * 1e4 || 0, name: a[1], iopv: +a[78] > 0 ? +a[78] : null, inav: +a[81] > 0 ? +a[81] : null, time: rawT.length >= 12 ? `${rawT.slice(8, 10)}:${rawT.slice(10, 12)}` : '' };
+      gotE.add(c);
+    });
+    us.forEach(s => {
+      const a = String(qtRaw(usSym(s)) || '').split('~');
+      if (!(+a[3] > 0)) return;
+      EL.q[s] = { price: +a[3], prev: +a[4], chg: +a[32] / 100, sym: a[2], date: dd(a[30]), time: String(a[30] || '').slice(5, 16) };
+      gotU.add(s);
+    });
+    const fx = +String(window.v_whUSDCNY || '').split('~')[3];
+    if (fx > 0) EL.fx = fx;
+  }
+  const missE = E.list.filter(c => !gotE.has(c)), missU = [...us].filter(s => !gotU.has(s));
+  if (missE.length || missU.length) {
+    const items = [...missE.map(c => ({ kind: 'e', id: c, sec: emSec('F', c) })), ...missU.map(s => ({ kind: 'u', id: s, sec: emSec('US', s) }))].filter(x => x.sec);
+    const by = {};
+    (await emDiff(items.map(x => x.sec))).forEach(x => { by[x.f13 + ':' + x.f12] = x; });
+    for (const it of items) {
+      const i = it.sec.indexOf('.'), x = by[it.sec.slice(0, i) + ':' + it.sec.slice(i + 1)];
+      if (!(+x?.f2 > 0)) continue;
+      if (it.kind === 'e') {
+        const d = new Date((+x.f124 || 0) * 1000 || Date.now()), prev = EL.etf[it.id];
+        EL.etf[it.id] = { price: +x.f2, prev: +x.f18 > 0 ? +x.f18 : null, chg: isFinite(+x.f3) ? +x.f3 / 100 : null, amt: +x.f6 || 0, name: x.f14 || prev?.name, iopv: prev?.iopv ?? null, inav: prev?.inav ?? null, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+        gotE.add(it.id);
+      } else {
+        const ms = (+x.f124 || 0) * 1000 || Date.now(), date = ymdIn(ms, 'America/New_York');
+        EL.q[it.id] = { price: +x.f2, prev: +x.f18, chg: isFinite(+x.f3) ? +x.f3 / 100 : null, sym: EL.q[it.id]?.sym || (String(it.id).includes('.') ? it.id : it.id + '.OQ'), date, time: date.slice(5) + ' ' + hmIn(ms, 'America/New_York') };
+        gotU.add(it.id);
+      }
     }
-  });
-  us.forEach(s => {
-    const [p, b] = s.split('.'), raw = b ? window['v_us' + p]?.[b] : window['v_us' + s];
-    const a = String(raw || '').split('~');
-    if (+a[3] > 0) EL.q[s] = { price: +a[3], prev: +a[4], chg: +a[32] / 100, sym: a[2], date: dd(a[30]), time: String(a[30] || '').slice(5, 16) };
-  });
-  const fx = +String(window.v_whUSDCNY || '').split('~')[3];
-  if (fx > 0) EL.fx = fx;
+  }
+  /* 在岸美元三台腾讯都没有时,用离岸价撑住估算,两者通常只差几个点 */
+  if (!(EL.fx > 0)) {
+    try {
+      const r = await trySrc(EM_HOSTS, async h => {
+        const d = await jsonp('https://' + h.host + '/api/qt/stock/get?secid=133.USDCNH&fields=f43&invt=2&fltt=2&_=' + Date.now(), 'cb', 8000);
+        return +d?.data?.f43 > 0 ? d : null;
+      });
+      if (+r?.data?.f43 > 0) EL.fx = +r.data.f43;
+    } catch {}
+  }
+  if (!gotE.size && !gotU.size) throw new Error('行情源都不可用');
   EL.t = Date.now();
   } finally { await nqP; }
 }
