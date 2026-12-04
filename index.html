@@ -815,7 +815,7 @@
   .ef-sort .chip { padding: 4px 11px; font-size: 12px; }
   .ef-layout { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 16px; align-items: start; }
   .ef-side { position: sticky; top: 12px; display: grid; gap: 8px; max-height: calc(100vh - 24px); overflow-y: auto; padding: 2px; margin: -2px; scrollbar-width: thin; }
-  .ef-main { min-width: 0; }
+  .ef-main { min-width: 0; container-type: inline-size; }
   .ef-main > .box:first-child { margin-top: 0; }
   .ef-card { position: relative; display: block; width: 100%; text-align: left; padding: 10px 13px; border-radius: 13px; border: 1px solid var(--border-soft); background: var(--card-2); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; min-width: 0; }
   .ef-card:hover { border-color: var(--border); }
@@ -848,14 +848,15 @@
   .ef-alt { display: block; width: 100%; text-align: left; margin-top: -4px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--border); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
   .ef-alt b { color: var(--text); } .ef-alt:hover { border-color: rgba(var(--c),.6); color: var(--text); }
   .ef-alt.ok { cursor: default; color: #6ee7b7; border-color: rgba(52,211,153,.3); }
-  .ef-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .ef-trio > div { padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border-soft); min-width: 0; }
+  .ef-trio { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .ef-trio > div { display: flex; flex-direction: column; padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border-soft); min-width: 0; }
   .ef-trio .key { border-color: rgba(var(--c),.35); }
   .ef-trio > div > span { font-size: 13px; color: var(--muted); }
-  .ef-trio b { display: block; font-size: 28px; font-weight: 800; margin: 6px 0 6px; white-space: nowrap; }
-  .ef-trio b small { font-size: 16px; font-weight: 600; margin-right: 2px; color: var(--muted); }
-  .ef-trio b i { font-style: normal; font-size: 13px; font-weight: 600; }
-  .ef-trio em { display: block; font-style: normal; font-size: 12px; color: var(--muted-2); } .ef-trio em i { font-style: normal; }
+  .ef-trio b { display: block; font-size: clamp(22px, 3.5cqi, 28px); font-weight: 800; margin: 6px 0 6px; white-space: nowrap; letter-spacing: -0.03em; }
+  .ef-trio b small { font-size: .58em; font-weight: 600; margin-right: 2px; color: var(--muted); letter-spacing: 0; }
+  .ef-trio b i { font-style: normal; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+  .ef-trio em { display: block; font-style: normal; font-size: 12px; line-height: 1.45; color: var(--muted-2); } .ef-trio em i { font-style: normal; }
+  .ef-trio .ef-line { display: block; white-space: nowrap; }
   .ef-trio .ef-tm { margin-left: 8px; font-style: normal; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-2); vertical-align: middle; }
   .ef-trio em .pm { font-size: 12px; margin-left: 2px; }
   .ef-trio .vt { margin-top: 5px; font-weight: 600; }
@@ -863,10 +864,9 @@
   .ef-trio .pv.l2 { border-color: rgba(250,204,21,.38); } .ef-trio .pv.l2 .vt { color: #fde047; }
   .ef-trio .pv.l3 { border-color: rgba(248,113,113,.42); background: linear-gradient(160deg, rgba(248,113,113,.08), transparent); } .ef-trio .pv.l3 .vt { color: #fca5a5; }
   .ef-meta { font-size: 12px; color: var(--muted-2); line-height: 1.7; } .ef-meta b { color: var(--text); font-weight: 600; } .ef-meta i { font-style: normal; }
-  .ef-bias { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 10px 14px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border-soft); }
-  .ef-bias > span { font-size: 13px; color: var(--muted); }
-  .ef-bias b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-  .ef-bias em { font-style: normal; font-size: 12px; color: var(--muted-2); }
+  @container (max-width: 680px) {
+    .ef-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   .ef-det summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; }
   .ef-det summary::-webkit-details-marker { display: none; }
   .ef-det summary .sec-h { margin: 0; }
@@ -910,10 +910,8 @@
     .ef-gh { display: flex; }
     .ef-layout .ef-main { display: none; }
     .ef-card .x, .ef-card.active .x { opacity: .72; }
-    .ef-trio { gap: 6px; }
+    .ef-trio { gap: 6px; grid-template-columns: 1fr 1fr; }
     .ef-trio > div { padding: 9px 10px; }
-    .ef-trio { grid-template-columns: 1fr 1fr; }
-    .ef-trio .pv { grid-column: 1 / -1; }
     .ef-trio b { font-size: 20px; }
     .ef-tbl .lg { display: none; }
     .ef-tbl td, .ef-tbl th { padding-left: 6px; padding-right: 6px; }
@@ -4970,10 +4968,10 @@ function renderEtf() {
           ${o.iopv ? '' : `<em>基于 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值 ${nf(f.nav, 4)} 推算</em>`}</div>
         <div><span>${o.iopv ? '净值涨跌' : '估算涨跌'}<i class="qtip" tabindex="0" data-tip="${o.iopv ? '<b>和左边是同一个数</b>实时净值相对上一笔官方净值涨了多少,基金公司按真实持仓计算。' : '<b>还没有交易所实时净值</b>这是用季报持仓和汇率,相对最近一次官方净值推的。开盘后会换成实时净值。下面拆成股票和汇率。'}" >?</i>${o.tm ? `<i class="ef-tm">${o.tm}</i>` : ''}</span><b class="num ${cls(o.iopv ? o.ichg : (o.est ? o.chg : null))}">${o.iopv ? sgn(o.ichg, 3) : (o.est ? sgn(o.chg, 3) : '—')}</b>
           <em>${o.iopv ? `相对 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值` : (o.est ? `股票 <i class="${cls(o.sr)}">${pp(o.sr)}</i> · 汇率 <i class="${cls(o.fp)}">${pp(o.fp)}</i>` : '等待行情')}</em></div>
-        <div class="pv ${lv}"><span>ETF 二级市场价格<i class="qtip" tabindex="0" data-tip="<b>比的是昨天的收盘价</b>交易所里的成交价,「较昨收」是今天相对昨天收盘涨跌多少。你实际买到的是这个价,不是左边的净值。<p>两者的差距就是下面的溢价。溢价变小的时候,哪怕净值在涨,这个价格也会下跌。</p>">?</i></span><b class="num"><small>¥</small>${o.price ? o.price.toFixed(3) : '—'} <i class="${cls(o.mchg)}">${o.mchg == null || !isFinite(o.mchg) ? '—' : '较昨收 ' + sgn(o.mchg)}</i></b>
-          <em>${o.pe ? '估算溢价(暂无 IOPV)' : '官方溢价(对 IOPV)'}${o.p != null && o.p < 0 ? ' · 折价' : ''} <span class="pm ${lv}">${o.p == null ? '—' : sgn(o.p, 3)}</span></em></div>
+        <div class="pv ${lv}"><span>ETF 二级市场价格<i class="qtip" tabindex="0" data-tip="<b>比的是昨天的收盘价</b>交易所里的成交价,「较昨收」是今天相对昨天收盘涨跌多少。你实际买到的是这个价,不是左边的净值。<p>两者的差距就是下面的溢价。溢价变小的时候,哪怕净值在涨,这个价格也会下跌。</p>">?</i></span><b class="num"><small>¥</small>${o.price ? o.price.toFixed(3) : '—'}</b>
+          <em>${o.mchg == null || !isFinite(o.mchg) ? '较昨收 —' : `<i class="${cls(o.mchg)}">较昨收 ${sgn(o.mchg)}</i>`}<br><span class="ef-line">${o.pe ? '估算溢价' : '官方溢价'}${o.p != null && o.p < 0 ? ' · 折价' : ''} <span class="pm ${lv}">${o.p == null ? '—' : sgn(o.p, 3)}</span></span></em></div>
+        <div class="ef-bias"><span>较本轮高点<i class="qtip" tabindex="0" data-tip="<b>本轮行情的最高收盘价</b>从最近一个已确认的显著低点之后,到今天为止的最高收盘价。显著是指反向走出 15%:低点之后上涨 15% 才确认这个低点;高点之后回撤 15% 且没再创新高,才确认这个高点。<p>收盘价突破已确认的高点,确认就取消,高点改成新的收盘价。盘中的现价不改高点,只用来算下面的涨跌幅。负数是还在高点下面。</p>">?</i></span><b class="num ${cls(o.bias)}">${o.bias == null ? '—' : sgn(o.bias)}</b><em>${o.bias == null ? '正在取日线' : `<span class="ef-line">高点 ${o.hi.toFixed(3)} · ${o.hiD.slice(5)}</span><span class="ef-line">低点 ${o.loP.toFixed(3)} · ${o.loD.slice(5)}</span><span class="ef-line">${o.hiOk ? '高点已确认' : '高点未确认'}</span>`}</em></div>
       </div>
-      <div class="ef-bias"><span>较本轮高点<i class="qtip" tabindex="0" data-tip="<b>本轮行情的最高收盘价</b>从最近一个已确认的显著低点之后,到今天为止的最高收盘价。显著是指反向走出 15%:低点之后上涨 15% 才确认这个低点;高点之后回撤 15% 且没再创新高,才确认这个高点。<p>收盘价突破已确认的高点,确认就取消,高点改成新的收盘价。盘中的现价不改高点,只用来算下面的涨跌幅。负数是还在高点下面。</p>">?</i></span><b class="num ${cls(o.bias)}">${o.bias == null ? '—' : sgn(o.bias)}</b><em>${o.bias == null ? '正在取日线' : `高点 ${o.hi.toFixed(3)} · ${o.hiD.slice(5)} · 起于 ${o.loD.slice(5)} 低点 ${o.loP.toFixed(3)} · ${o.hiOk ? '高点已确认' : '高点未确认'}`}</em></div>
       ${alt}
       <div class="ef-meta">${[esc(f.co || ''), esc(f.idx || ''), etfExch(o.code).replace('证券交易所', '所'), fee != null ? `费率 ${fee.toFixed(2)}%/年` : ''].filter(Boolean).join(' · ')}</div>
     </div>`;
