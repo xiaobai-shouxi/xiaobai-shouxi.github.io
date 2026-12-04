@@ -850,7 +850,6 @@
   .ef-alt.ok { cursor: default; color: #6ee7b7; border-color: rgba(52,211,153,.3); }
   .ef-trio { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .ef-trio > div { display: flex; flex-direction: column; padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border-soft); min-width: 0; }
-  .ef-trio .key { border-color: rgba(var(--c),.35); }
   .ef-trio > div > span { font-size: 13px; color: var(--muted); }
   .ef-trio b { display: block; font-size: clamp(22px, 3.5cqi, 28px); font-weight: 800; margin: 6px 0 6px; white-space: nowrap; letter-spacing: -0.03em; }
   .ef-trio b small { font-size: .58em; font-weight: 600; margin-right: 2px; color: var(--muted); letter-spacing: 0; }
@@ -859,10 +858,9 @@
   .ef-trio .ef-line { display: block; white-space: nowrap; }
   .ef-trio .ef-tm { margin-left: 8px; font-style: normal; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-2); vertical-align: middle; }
   .ef-trio em .pm { font-size: 12px; margin-left: 2px; }
-  .ef-trio .vt { margin-top: 5px; font-weight: 600; }
-  .ef-trio .pv.l1 { border-color: rgba(52,211,153,.35); } .ef-trio .pv.l1 .vt { color: #6ee7b7; }
-  .ef-trio .pv.l2 { border-color: rgba(250,204,21,.38); } .ef-trio .pv.l2 .vt { color: #fde047; }
-  .ef-trio .pv.l3 { border-color: rgba(248,113,113,.42); background: linear-gradient(160deg, rgba(248,113,113,.08), transparent); } .ef-trio .pv.l3 .vt { color: #fca5a5; }
+  .ef-trio .ef-bias b.r1 { color: #fca5a5; }
+  .ef-trio .ef-bias b.r2 { color: #f43f5e; }
+  .ef-trio .ef-bias b.r3 { color: #e11d48; }
   .ef-meta { font-size: 12px; color: var(--muted-2); line-height: 1.7; } .ef-meta b { color: var(--text); font-weight: 600; } .ef-meta i { font-style: normal; }
   @container (max-width: 680px) {
     .ef-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -4811,6 +4809,7 @@ function etfCalc(code) {
 
 const sgn = (v, dig = 2) => v == null || !isFinite(v) ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(dig) + '%';
 const cls = v => v == null ? '' : v >= 0 ? 'up' : 'down';
+const biasLv = v => v == null || !isFinite(v) || v > -0.1 ? '' : v > -0.2 ? 'r1' : v > -0.3 ? 'r2' : 'r3';
 const pmLv = p => p == null ? '' : p < 0.02 ? 'l1' : p < 0.05 ? 'l2' : 'l3';
 const nf = (v, dig) => v > 0 ? (+v).toFixed(dig) : '—';
 const efPm = p => p == null ? '<span class="c">—</span>' : `<span class="pm ${pmLv(p)}">${sgn(p)}</span>`;
@@ -4970,7 +4969,7 @@ function renderEtf() {
           <em>${o.iopv ? `相对 ${f.navD ? f.navD.slice(5) + ' ' : ''}官方净值` : (o.est ? `股票 <i class="${cls(o.sr)}">${pp(o.sr)}</i> · 汇率 <i class="${cls(o.fp)}">${pp(o.fp)}</i>` : '等待行情')}</em></div>
         <div class="pv ${lv}"><span>ETF 二级市场价格<i class="qtip" tabindex="0" data-tip="<b>比的是昨天的收盘价</b>交易所里的成交价,「较昨收」是今天相对昨天收盘涨跌多少。你实际买到的是这个价,不是左边的净值。<p>两者的差距就是下面的溢价。溢价变小的时候,哪怕净值在涨,这个价格也会下跌。</p>">?</i></span><b class="num"><small>¥</small>${o.price ? o.price.toFixed(3) : '—'}</b>
           <em>${o.mchg == null || !isFinite(o.mchg) ? '较昨收 —' : `<i class="${cls(o.mchg)}">较昨收 ${sgn(o.mchg)}</i>`}<br><span class="ef-line">${o.pe ? '估算溢价' : '官方溢价'}${o.p != null && o.p < 0 ? ' · 折价' : ''} <span class="pm ${lv}">${o.p == null ? '—' : sgn(o.p, 3)}</span></span></em></div>
-        <div class="ef-bias"><span>较本轮高点<i class="qtip" tabindex="0" data-tip="<b>本轮行情的最高收盘价</b>从最近一个已确认的显著低点之后,到今天为止的最高收盘价。显著是指反向走出 15%:低点之后上涨 15% 才确认这个低点;高点之后回撤 15% 且没再创新高,才确认这个高点。<p>收盘价突破已确认的高点,确认就取消,高点改成新的收盘价。盘中的现价不改高点,只用来算下面的涨跌幅。负数是还在高点下面。</p>">?</i></span><b class="num ${cls(o.bias)}">${o.bias == null ? '—' : sgn(o.bias)}</b><em>${o.bias == null ? '正在取日线' : `<span class="ef-line">高点 ${o.hi.toFixed(3)} · ${o.hiD.slice(5)}</span><span class="ef-line">低点 ${o.loP.toFixed(3)} · ${o.loD.slice(5)}</span><span class="ef-line">${o.hiOk ? '高点已确认' : '高点未确认'}</span>`}</em></div>
+        <div class="ef-bias"><span>较本轮高点<i class="qtip" tabindex="0" data-tip="<b>本轮行情的最高收盘价</b>从最近一个已确认的显著低点之后,到今天为止的最高收盘价。显著是指反向走出 15%:低点之后上涨 15% 才确认这个低点;高点之后回撤 15% 且没再创新高,才确认这个高点。<p>收盘价突破已确认的高点,确认就取消,高点改成新的收盘价。盘中的现价不改高点,只用来算下面的涨跌幅。负数是还在高点下面。</p>">?</i></span><b class="num ${biasLv(o.bias)}">${o.bias == null ? '—' : sgn(o.bias)}</b><em>${o.bias == null ? '正在取日线' : `<span class="ef-line">高点 ${o.hi.toFixed(3)} · ${o.hiD.slice(5)}</span><span class="ef-line">低点 ${o.loP.toFixed(3)} · ${o.loD.slice(5)}</span><span class="ef-line">${o.hiOk ? '高点已确认' : '高点未确认'}</span>`}</em></div>
       </div>
       ${alt}
       <div class="ef-meta">${[esc(f.co || ''), esc(f.idx || ''), etfExch(o.code).replace('证券交易所', '所'), fee != null ? `费率 ${fee.toFixed(2)}%/年` : ''].filter(Boolean).join(' · ')}</div>
