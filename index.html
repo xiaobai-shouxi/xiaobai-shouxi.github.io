@@ -692,12 +692,14 @@
   .pl-ps { font-size: 11px; font-weight: 650; color: var(--muted-2); white-space: nowrap; }
   .pl-dft { display: inline-block; margin-top: 3px; padding: 0 6px; border-radius: 6px; font-size: 11px; line-height: 17px; color: #fdba74; background: rgba(251,146,60,.12); white-space: nowrap; }
   .pl-ps.ok { color: #6ee7b7; } .pl-ps.near { color: #fde047; } .pl-ps.deep { color: var(--gold); font-weight: 750; }
-  .pl-pr { display: flex; justify-content: space-between; font-size: 12px; line-height: 1.2; }
-  .pl-pr em { font-style: normal; color: var(--muted-2); margin-right: 4px; font-size: 11px; }
-  .pl-pr b { font-weight: 650; }
+  .pl-pr { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.2; }
+  .pl-pr em { font-style: normal; color: var(--muted-2); margin-right: 4px; font-size: 12px; }
+  .pl-pr b { font-size: 16px; font-weight: 800; }
   .pl-pr span:last-child b { color: #6ee7b7; }
   .pl-pr.lkd { flex-direction: column; align-items: flex-start; gap: 3px; }
-  .pl-pos:has(.pl-pr.lkd) { width: 148px; }
+  .pl-ys { display: inline-flex; align-items: center; gap: 1px; }
+  .pl-ys button { border: 0; background: transparent; color: var(--muted-2); font: inherit; font-size: 12px; font-weight: 800; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 4px; }
+  .pl-ys button.on { color: #fbbf24; background: rgba(251,191,36,.14); }
   .pl-pr .off b { color: #94a3b8; }
   .pl-pr .off .lk { margin-left: 3px; font-style: normal; font-size: 10px; color: #94a3b8; }
   .pl-pr span.gamb b { color: #f87171; border-bottom: 1px dashed #f87171; }
@@ -740,15 +742,15 @@
   .nav .tab.dot .tab-icon { position: relative; }
   .nav .tab.dot .tab-icon::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px var(--bg); }
   @media (max-width: 1100px) { .pl2, .pl2.wide { grid-template-columns: 1fr; } .pl-side { position: static; } }
-  .pl-pos { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px; width: 150px; vertical-align: middle; }
+  .pl-pos { display: inline-flex; flex-direction: column; align-items: stretch; gap: 8px; width: 280px; vertical-align: middle; }
   .pl-lv { padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 18px; }
   .pl-lv.lv1 { color: #6ee7b7; background: rgba(52,211,153,.16); }
   .pl-lv.lv2 { color: #bef264; background: rgba(163,230,53,.14); }
   .pl-lv.lv3 { color: #fde047; background: rgba(250,204,21,.14); }
   .pl-lv.lv4 { color: #fdba74; background: rgba(251,146,60,.15); }
   .pl-lv.lv5 { color: #fca5a5; background: rgba(248,113,113,.16); }
-  .pl-bar { position: relative; width: 100%; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #34d399, #a3e635 30%, #facc15 50%, #fb923c 72%, #f87171); opacity: .85; }
-  .pl-bar i { position: absolute; top: -4px; width: 3px; height: 14px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px rgba(7,11,22,.85), 0 0 8px rgba(255,255,255,.5); }
+  .pl-bar { position: relative; width: 100%; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #34d399, #a3e635 30%, #facc15 50%, #fb923c 72%, #f87171); opacity: .85; }
+  .pl-bar i { position: absolute; top: -5px; width: 3px; height: 18px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px rgba(7,11,22,.85), 0 0 8px rgba(255,255,255,.5); }
   .pl-ends { display: flex; justify-content: space-between; width: 100%; margin-top: 4px; font-size: 10px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
   .pl-dots { display: inline-flex; gap: 5px; }
   .pl-dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.1); }
@@ -773,13 +775,13 @@
   .pl-legend .pl-dots i { width: 8px; height: 8px; }
   @media (max-width: 640px) {
     .pl-tbl .lg { display: none; }
-    .pl-pos { width: 78px; gap: 4px; }
+    .pl-pos { width: 148px; gap: 4px; }
     .pl-ph { flex-wrap: wrap; justify-content: center; gap: 2px 3px; }
     .pl-pos .pl-lv { padding: 0 5px; }
     .pl-ps { flex-basis: 100%; text-align: center; }
-    .pl-pr { display: none; }
-    .pl-pr:has(.gamb) { display: flex; flex-wrap: wrap; gap: 2px 8px; }
-    .pl-pos:has(.gamb) { width: auto; min-width: 112px; }
+    .pl-pr { flex-wrap: wrap; gap: 2px 8px; font-size: 11px; }
+    .pl-pr b { font-size: 13px; }
+    .pl-pos:has(.gamb) { width: auto; min-width: 148px; }
     .pl-tbl tr.turn td .nm { max-width: none; }
     .pl-tbl td .nm .tg.turn { display: inline-block; }
     .pl-evm { display: inline; font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
@@ -4198,6 +4200,8 @@ function poolClassify(o) {
 const GATE = new Set(['st', 'loss', 'cash', 'cfT', 'div', 'pr', 'dg', 'cat', 'hiY']);
 const CL = { g: ['重点关注', '★'], y: ['观察', '☆'], k: ['困境观察', '⚠'], d: ['待验证', '◇'], r: ['有风险', '⚠'] };
 const POOL_IND = { 国有大行: '银行', 股份行: '银行', 城商农商行: '银行', 非银: '非银金融', 水电核电: '电力', 火电综合能源: '电力', 燃气: '燃气', 水务环保: '环保', 运营商: '通信', 公路铁路: '公路铁路', 白电: '家电', 建筑: '建筑建材', 建材: '建筑建材', 装备: '机械' };
+/* 自选重点关注:同花顺「高息股」分组,单独一页。美国50ETF 是场内基金,不在股票池里 */
+const POOL_FOCUS = ['001872', '301109', '601225', '600803', '600025', '002299', '600887', '600750', '000333', '600941', '000429', '600900', '000651', '601919', '600795', '601088', '002746', '601083', '600901', '603565', '600177'];
 const indOf = sub => POOL_IND[sub] || sub;
 /* 每个参考日只分一次类;和上一次不同就记一条变更,首次分类不算变更 */
 function poolTrack(all) {
@@ -4240,6 +4244,7 @@ function buildPool() {
   $('#pool').addEventListener('click', e => {
     const p = poolCfg(), hit = s => e.target.closest(s);
     if (hit('[data-pltab]')) { p.tab = hit('[data-pltab]').dataset.pltab; p.open = ''; poolQ = $('#plQ').value = ''; save(); return renderPool(); }
+    if (hit('[data-plsort]')) { const dir = +hit('[data-plsort]').dataset.dir; p.ysort = p.ysort === dir ? 0 : dir; save(); return renderPool(); }
     if (hit('[data-plgo]')) { PC.cool = 0; PC.bad = {}; poolMsg = ''; poolT = 0; return poolRefresh(true); }
     if (hit('[data-plrefresh]')) return poolRefresh(true);
     if (hit('[data-plchg]')) { p.showLog = !p.showLog; p.log.forEach(x => { x.read = true; }); save(); return renderPool(); }
@@ -4248,7 +4253,8 @@ function buildPool() {
     const go = hit('[data-plk]');
     if (go) {
       const k = go.dataset.plk;
-      if (p.tab !== 'all' && p.tab !== indOf(POOL_BY[k]?.sub)) p.tab = 'all';
+      if (p.tab === 'g' && POOL_FOCUS.includes(k.split(':')[1])) { /* 还在重点关注页里 */ }
+      else if (p.tab !== 'all' && p.tab !== 'hold' && p.tab !== indOf(POOL_BY[k]?.sub)) p.tab = 'all';
       p.open = k; save(); renderPool();
       return $(`#pool tr[data-k="${k}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
@@ -4260,11 +4266,12 @@ const poolDot = () => $('.nav .tab[data-tab="pool"]')?.classList.toggle('dot', (
 
 function renderPool() {
   const body = $('#plBody'); if (!body) return;
-  const p = poolCfg(), all = poolKeys().map(poolCalc).filter(poolKeep);
+  const p = poolCfg(), raw = poolKeys().map(poolCalc), all = raw.filter(poolKeep);
+  const byCode = Object.fromEntries(raw.map(o => [o.code, o])), focus = POOL_FOCUS.map(c => byCode[c]).filter(Boolean);
   poolTrack(all); poolDot();
   const { day, live } = poolCpDay();
   const inds = [...new Set(POOL_DEF.map(d => indOf(d.sub)))], pend = all.filter(o => !o.cl.c);
-  if (p.tab !== 'all' && p.tab !== 'hold' && !inds.includes(p.tab)) p.tab = 'all';
+  if (p.tab !== 'all' && p.tab !== 'hold' && p.tab !== 'g' && !inds.includes(p.tab)) p.tab = 'all';
   const px = v => '¥' + v.toFixed(v < 10 ? 3 : 2);
   const t = poolT ? new Date(poolT) : null;
 
@@ -4287,7 +4294,8 @@ function renderPool() {
       ${p.log.length ? `<ul>${p.log.slice(0, 30).map(x => `<li data-plk="${x.k}"><span class="sm">${x.d.slice(5)}</span><span class="pl-mv">${CL[x.f][1]}→${CL[x.c][1]}</span>${esc(x.msg)}</li>`).join('')}</ul>` : '<div class="empty">还没有变更。首次分类不算变更,之后每天收盘后有升降级会记在这里</div>'}</div>`;
 
   /* 表格 */
-  const mark = o => o.cl.c === 'g' ? '<span class="pl-star" title="重点关注">★</span>' : o.cl.c === 'r' ? '<span class="pl-star r" title="有风险">⚠</span>' : o.cl.c === 'k' ? '<span class="pl-star k" title="困境观察">⚠</span>' : o.cl.c === 'd' ? '<span class="pl-star d" title="待验证">◇</span>' : '<span class="pl-star off">☆</span>';
+  const onFocus = !poolQ.replace(/\s+/g, '') && p.tab === 'g';
+  const mark = o => (onFocus || o.cl.c === 'g') ? '<span class="pl-star" title="重点关注">★</span>' : o.cl.c === 'r' ? '<span class="pl-star r" title="有风险">⚠</span>' : o.cl.c === 'k' ? '<span class="pl-star k" title="困境观察">⚠</span>' : o.cl.c === 'd' ? '<span class="pl-star d" title="待验证">◇</span>' : '<span class="pl-star off">☆</span>';
   const discTag = o => {
     const x = o.disc; if (!x) return '';
     const n = daysBetween(TODAY, x.d), md = +x.d.slice(5, 7) + '.' + x.d.slice(8);
@@ -4313,7 +4321,6 @@ function renderPool() {
       ${o.b1 ? `<span class="pl-pr"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span><span title="${esc(priceTip(o))}"><em>买入线</em><b class="num">${px(o.b1)}</b></span></span>` : ''}</span></td>`;
   };
   const yCell = o => `<td title="每股分红 ÷ 现价。盘中是实时价，收盘后是收盘价"><b class="num">${o.yld ? pct(o.yld) : '—'}</b></td>`;
-  const sprCell = o => `<td>${o.spr != null && o.dps ? `<b class="num">${pp1(o.spr)}</b><span class="sm">分位 ${o.sprP != null ? fp(o.sprP) : '—'}${o.yld - o.y10 - .02 >= 0 && o.yld - o.y10 - .02 < .002 ? `<span class="lg pl-fb" title="实时利差离 2% 门槛不到 20bp,股价上涨也会让利差变小"> · 国债+${((o.yld - o.y10 - .02) * 1e4).toFixed(0)}bp 转等待</span>` : ''}</span>` : '—'}</td>`;
   const qTip = o => o.qual ? o.qual.parts.map(x => `${x.n} ${x.s.toFixed(0)}/${x.max}:${x.t}`).join('\n') : '年报不足 3 年,算不出来';
   const ACT = { buy: '可以买', near: '接近', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
   const ladHtml = o => {
@@ -4342,8 +4349,9 @@ function renderPool() {
     const reason = gapNote ? gapNote[1] : act.t;
     return `<td class="pl-ev lg"><div class="pl-eg">${qual}<span class="pl-act"><span class="pl-ap ${bcls}">${badge}</span>${reason ? `<span class="pl-rs">${esc(reason)}</span>` : ''}${gridHtml(o)}${ladHtml(o)}</span></div></td>`;
   };
-  const COLS = ['名称', '<span title="最近完整会计年度的每股分红(中期 + 年度)÷ 现价。盘中用实时价，收盘后用收盘价">股息率</span>', '<span title="股息率 − 10 年国债收益率,分位按近 36 个月"><span class="lg">股息率−国债</span><span class="sh">利差</span></span>', '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷和困境观察的买入线上锁，困境股另看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="公司质量 0–100,80 以上优秀 · 结论:什么时候可以持有">综合评估</span></span>'];
-  const rowOf = o => nmCell(o) + yCell(o) + sprCell(o) + posCell(o) + evalCell(o);
+  const yHead = `<span class="pl-ys" title="最近完整会计年度的每股分红(中期 + 年度)÷ 现价。盘中用实时价，收盘后用收盘价">股息率<button type="button" data-plsort data-dir="-1" class="${p.ysort === -1 ? 'on' : ''}" title="从高到低">↓</button><button type="button" data-plsort data-dir="1" class="${p.ysort === 1 ? 'on' : ''}" title="从低到高">↑</button></span>`;
+  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷和困境观察的买入线上锁，困境股另看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="公司质量 0–100,80 以上优秀 · 结论:什么时候可以持有">综合评估</span></span>'];
+  const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + evalCell(o);
   const nc = COLS.length;
   const detail = o => {
     const li = (ok, t) => `<li class="${ok === true ? 'ok' : ok === false ? 'no' : 'na'}">${esc(t)}</li>`, act = o.act || { a: 'wait', t: '', d: '' };
@@ -4351,8 +4359,9 @@ function renderPool() {
     const ck = gs.filter(w => w.ok !== true).map(w => li(w.ok, w.t)).join('')
       + (gu.length ? li(null, `${gu.length} 项数据对不上,不能当成排雷已通过`) : gp.length ? li(true, `${gp.length === gs.length ? '排雷全过' : '其余排雷通过'}:${gp.map(w => w.s).filter(Boolean).join('、')}`) : '')
       + o.cl.why.filter(w => !GATE.has(w.key)).map(w => li(w.ok, w.t)).join('');
+    const whyH = o.cl.c === 'g' ? '为什么是 ★ 重点关注' : o.cl.c === 'r' ? '为什么有风险' : o.cl.c === 'k' ? '为什么是困境观察' : o.cl.c === 'd' ? '为什么是待验证' : '为什么还没有自动 ★';
     return `<tr class="pl-det"><td colspan="${nc}"><div class="pl-dw">
-      <div><h5>${o.cl.c === 'g' ? '为什么是 ★ 重点关注' : o.cl.c === 'r' ? '为什么有风险' : o.cl.c === 'k' ? '为什么是困境观察' : o.cl.c === 'd' ? '为什么是待验证' : '为什么还没有 ★'}</h5><ul class="pl-ck">${o.cl.c === 'k' ? li(null, '死雷未触发。下面是短期瑕疵，不拉黑，只在博弈线以下轻仓') : ''}${ck}</ul>
+      <div><h5>${onFocus && o.cl.c !== 'g' ? `自选重点关注 · ${whyH}` : whyH}</h5><ul class="pl-ck">${o.cl.c === 'k' ? li(null, '死雷未触发。下面是短期瑕疵，不拉黑，只在博弈线以下轻仓') : ''}${ck}</ul>
         <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算。盘中用实时价，收盘后用收盘价${o.t === 'cyc' ? ';周期股不进重点关注,景气见顶进困境观察' : ''}</p></div>
       <div><h5>能不能买</h5>
         <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? distressTip(o) : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
@@ -4366,12 +4375,16 @@ function renderPool() {
   const held = new Set(S.holdings.map(hkey)), heldXs = all.filter(o => held.has(o.k));
   if (p.tab === 'hold' && !heldXs.length) p.tab = 'all';
   const rkOf = o => o.cl.c === 'k' && o.cl.shine ? 1 : { g: 0, y: 2, k: 3, d: 4, r: 5 }[o.cl.c];
-  const inTab = o => qn ? poolHit(o, qn) : p.tab === 'all' || (p.tab === 'hold' ? held.has(o.k) : indOf(o.sub) === p.tab);
-  const rows = all.filter(o => o.cl.c && inTab(o)).sort((a, b) => rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1));
+  const useFocus = !qn && p.tab === 'g';
+  const inTab = o => qn ? poolHit(o, qn) : p.tab === 'all' || p.tab === 'g' || (p.tab === 'hold' ? held.has(o.k) : indOf(o.sub) === p.tab);
+  const rows = (useFocus ? focus : all).filter(o => useFocus || (o.cl.c && inTab(o))).sort((a, b) => {
+    if (p.ysort) { const d = (a.yld || 0) - (b.yld || 0); if (d) return d * p.ysort; }
+    return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
+  });
   const tr = o => `<tr data-k="${o.k}" class="${p.open === o.k ? 'on' : ''}${o.cl.c === 'r' ? ' risk' : ''}${o.cl.c === 'd' ? ' gap' : ''}${o.cl.shine ? ' turn' : ''}">${rowOf(o)}</tr>${p.open === o.k ? detail(o) : ''}`;
   const tbody = rows.map(tr).join('');
   const stars = xs => xs.filter(o => o.cl.c === 'g').length;
-  const tabBtn = (id, name, xs) => `<button class="pl-tab${p.tab === id && !qn ? ' on' : ''}" data-pltab="${esc(id)}">${esc(name)}<b>${xs.length}</b>${stars(xs) ? `<em>★${stars(xs)}</em>` : ''}</button>`;
+  const tabBtn = (id, name, xs) => `<button class="pl-tab${p.tab === id && !qn ? ' on' : ''}" data-pltab="${esc(id)}">${esc(name)}<b>${xs.length}</b>${id !== 'g' && stars(xs) ? `<em>★${stars(xs)}</em>` : ''}</button>`;
   const hm = t ? `${pad(t.getHours())}:${pad(t.getMinutes())}` : '';
   const prog = /(\d+)\/(\d+)/.exec(poolMsg || '');
   const status = poolBusy
@@ -4386,7 +4399,7 @@ function renderPool() {
     + (sc.wait?.length ? `<p>待确认进池 ${sc.wait.length} 只,下次扫描还达标就加入:${sc.wait.slice(0, 15).map(x => x.n).join('、')}${sc.wait.length > 15 ? ' 等' : ''}</p>` : '')
     + (sc.warn?.length ? `<p>待确认移出 ${sc.warn.length} 只,下次扫描还不达标就移出:${sc.warn.slice(0, 15).map(x => `${x.n}(${x.why})`).join('、')}${sc.warn.length > 15 ? ' 等' : ''}</p>` : '');
   const scanLine = !sc ? '' : `<div class="pl-scan">名单 ${sc.day.slice(5)} 全 A 股扫描 · ${sc.stat.market} 只里选出 ${sc.stat.list} 只${nw ? ` · 新增 ${nw.add.length} · 移出 ${nw.del.length}` : ''}${sc.wait?.length ? ` · 待确认进池 ${sc.wait.length}` : ''}${sc.warn?.length ? ` · 待确认移出 ${sc.warn.length}` : ''}<i class="qtip" tabindex="0" data-tip="${esc(scanTip)}">?</i></div>`;
-  const tabs = `${scanLine}<div class="pl-tabs">${tabBtn('all', '全部', all)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
+  const tabs = `${scanLine}<div class="pl-tabs">${tabBtn('all', '全部', all)}${tabBtn('g', '重点关注', focus)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
   const gs = all.filter(o => o.cl.c === 'g');
   const distOf = xs => { const m = {}; for (const o of xs) { const n = indOf(o.sub); m[n] = (m[n] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
   const concLine = (lbl, xs, min) => { if (xs.length < min) return ''; const d = distOf(xs), t = d[0];
@@ -4395,7 +4408,7 @@ function renderPool() {
     return `<div>${lbl} ${xs.length} 只:${d.map(([n, c]) => `${esc(n)} ${c}`).join(' · ')}${t[1] / xs.length > .4 ? ` <b>· ${esc(t[0])}占 ${(t[1] / xs.length * 100).toFixed(0)}%,超过 40%,同时买入注意分散</b>` : ''}${gl.length ? ` <b>· 同一实控人:${gl.join(';')}</b>` : ''}</div>`; };
   const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('★ 行业分布', gs, 5)}${concLine('可以买', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
   const table = `<div class="box">
-      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只 ·<span class="pl-star">★</span>${stars(rows)} 只</span><small>★ 重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。⚠ 困境观察 = 只有短期瑕疵,买入线上锁,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐</small></div>
+      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFocus ? '' : ` ·<span class="pl-star">★</span>${stars(rows)} 只`}</span><small>${useFocus ? '这页是你标出的股票，名字前的 ★ 表示自选重点关注。能不能买仍看右边的结论，不会因为在这页就改成可以买' : '★ 重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。⚠ 困境观察 = 只有短期瑕疵,买入线上锁,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐'}</small></div>
       ${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg">') ? ' lg' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
         : `<div class="empty">${qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
     </div>`;
