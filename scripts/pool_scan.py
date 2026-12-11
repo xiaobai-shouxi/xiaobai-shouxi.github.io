@@ -226,7 +226,8 @@ def bump(st, code, why):
     return st[code]['n']
 
 
-def main(dry, force):
+def main(dry, force, admit):
+    """admit:候选这次达标就直接进池,不等第二次确认(手动起步时用)"""
     old = json.load(open(OUT, encoding='utf-8')) if os.path.exists(OUT) else {}
     if not dry and not force and (old.get('at') or '').startswith(TODAY):
         log(f'今天 {old["at"][11:16]} 已经扫过,跳过(要重扫加 --force)')
@@ -286,7 +287,7 @@ def main(dry, force):
             st_in.pop(c, None)
             continue
         n = bump(st_in, c, '')
-        if n >= STREAK:
+        if n >= STREAK or admit:
             t, sub = classify(base[c]['board'])
             add.append({'c': c, 'n': base[c]['n'], 't': t, 'sub': sub, 'since': TODAY})
             st_in.pop(c, None)
@@ -350,4 +351,4 @@ def main(dry, force):
 
 
 if __name__ == '__main__':
-    main('--dry' in sys.argv, '--force' in sys.argv)
+    main('--dry' in sys.argv, '--force' in sys.argv, '--admit' in sys.argv)
