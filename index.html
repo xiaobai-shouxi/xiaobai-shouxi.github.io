@@ -676,6 +676,7 @@
   .pl-lad b { font-weight: 650; color: var(--text); }
   .pl-lad b.was { color: var(--muted-2); font-weight: 500; }
   .pl-lad b.was i { margin-left: 3px; font-style: normal; font-size: 10px; }
+  .pl-anc { line-height: 1.5; color: var(--muted); }
   .pl-trn { display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
   .pl-trn b { font-weight: 650; color: var(--text); }
   .pl-trn b.was { color: #6ee7b7; }
@@ -3880,6 +3881,8 @@ function poolCalc(k) {
   o.dps = ttmAt(TODAY);
   o.dpsPrev = ttmAt(addDays(TODAY, -365));
   o.dg = o.dpsPrev > 0 ? o.dps / o.dpsPrev - 1 : null;
+  o.dpsHi = Math.max(0, ...[1, 2, 3, 4, 5].map(i => ttmAt(addDays(TODAY, -365 * i)) || 0));
+  o.cut = o.dps > 0 && o.dpsHi > 0 && o.dps / o.dpsHi <= .5;
   o.yld = q.price > 0 ? o.dps / q.price : 0;
   o.lad = yieldLadder(o.dps, o.yld);
   o.cp = poolCp(q);
@@ -3966,9 +3969,11 @@ function poolCalc(k) {
     o.ty = ty;
     o.Fy = o.dps / o.y50; o.Ly = o.dps / ty;
     if (o.v50) { o.Fv = o.vBase * o.v50; o.Lv = o.vBase * o.v30; }
-    o.F = Math.min(o.Fy, o.Fv ?? Infinity);
+    /* 分红不到 5 年内高点的一半时,历史股息率是按当年的高分红算的,不再可比,改用估值 */
+    o.byV = o.cut && o.Fv > 0;
+    o.F = o.byV ? o.Fv : Math.min(o.Fy, o.Fv ?? Infinity);
     o.sm = (o.vol || .2) * Math.sqrt(4 / 52);
-    o.L = Math.min(o.Ly, o.Lv ?? Infinity, o.F * (1 - o.sm));
+    o.L = o.byV ? Math.min(o.Lv, o.F * (1 - o.sm)) : Math.min(o.Ly, o.Lv ?? Infinity, o.F * (1 - o.sm));
     const sup = Math.min(o.low4 ?? q.price, q.price * (1 - o.sm / 2));
     o.b1 = Math.min(o.F, Math.max(o.L, sup));
     o.b2 = o.b1 * (1 - o.sm);
@@ -4363,6 +4368,17 @@ function renderPool() {
     const s = o.tr?.st;
     return !s ? '左侧可轻仓博弈' : s[2].done ? '博弈仓已满' : s[2].now || s[1].now ? '站回均线 · 可加仓' : o.tr.below5 ? '超跌中 · 只拿试探仓' : s[1].done ? '等站回 10 日线' : '左侧可轻仓博弈';
   };
+  const anchorTxt = o => {
+    if (!(o.F > 0)) return '';
+    const vT = o.Fv > 0 ? `${o.vName}中位数 ${o.v50.toFixed(1)} 倍 → ${px(o.Fv)}` : '';
+    const f = o.byV
+      ? `分红 ${o.dps.toFixed(2)} 只有 5 年内高点 ${o.dpsHi.toFixed(2)} 的 ${fp(o.dps / o.dpsHi)},过去的股息率是按高分红算的,不再可比。合理价改用估值:${vT}`
+      : o.F === o.Fy
+        ? `合理价 ${px(o.F)} = 每股分红 ${o.dps.toFixed(2)} ÷ 它自己 5 年常态股息率 ${pct(o.y50)},也就是股息率回到常态时的价格${vT ? `(估值算出 ${px(o.Fv)},取较低的)` : ''}`
+        : `合理价 ${px(o.F)} 取估值:${vT}(按股息率常态 ${pct(o.y50)} 算是 ${px(o.Fy)},取较低的)`;
+    const g = o.cl.c === 'k' && o.gamb ? `。困境股打折:博弈线 = 合理价 × (1 − 1.5 × 月波动 ${fp(o.sm)}) = ${px(o.gamb)},到那里股息率约 ${pct(o.dps / o.gamb)}` : o.b1 ? `。买入线 ${px(o.b1)}` : '';
+    return f + g;
+  };
   const trHtml = o => {
     const x = o.tr; if (!x) return '';
     const md = d => d.slice(5).replace('-', '.');
@@ -4374,7 +4390,7 @@ function renderPool() {
   const posCell = o => {
     if (o.cl?.c === 'k' || o.cl?.c === 'r') {
       return `<td class="ct"><span class="pl-pos"><span class="pl-ph">${o.lv != null ? `<span class="pl-lv ${POOL_LV[o.lv][0]}" title="${esc(posTip(o))}">${POOL_LV[o.lv][1]}</span>` : ''}</span>${o.pct != null ? `<span class="pl-bar" title="${esc(posTip(o))}"><i style="left:${((1 - o.pct) * 100).toFixed(1)}%"></i></span>` : ''}
-      <span class="pl-pr lkd"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span>${lockLine(o)}${o.cl.c === 'k' && o.gamb ? `<span class="gamb" title="合理价 × (1 − 1.5 × 月度波动)"><em>博弈线</em><b class="num">${px(o.gamb)}</b></span>` : ''}</span></span></td>`;
+      <span class="pl-pr lkd"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span>${lockLine(o)}${o.cl.c === 'k' && o.gamb ? `<span class="gamb" title="困境股的打折买点 = 合理价 × (1 − 1.5 × 月度波动)。点开看价格依据"><em>博弈线</em><b class="num">${px(o.gamb)}</b></span>` : ''}</span></span></td>`;
     }
     if (o.lv == null) return '<td class="ct"><span class="sm">历史不足</span></td>';
     const g = o.b1 ? o.q.price / o.b1 - 1 : null;
@@ -4422,6 +4438,7 @@ function renderPool() {
         <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算。盘中用实时价，收盘后用收盘价${o.t === 'cyc' ? ';周期股不进重点关注,景气见顶进困境观察' : ''}</p></div>
       <div><h5>能不能买</h5>
         <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? distressTip(o) : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
+        ${o.F > 0 ? `<div class="pl-kv"><span>价格依据</span><span class="sm pl-anc">${esc(anchorTxt(o))}</span></div>` : ''}
         <div class="pl-kv"><span>公司质量</span><span class="pl-qd">${qualLine(o)}${o.qual ? o.qual.parts.map(x => `<span class="${x.s / x.max < .5 ? 'lo' : ''}" title="${esc(x.t)}">${x.n} <b>${x.s.toFixed(0)}</b>/${x.max}</span>`).join('') : '<span class="sm">年报不足 3 年,算不出来</span>'}</span></div>
         ${o.tr && (o.tr.kind === 'k' || act.a === 'buy') ? `<div class="pl-kv"><span>分批</span><span>${trHtml(o)}</span></div>` : ''}
         ${o.grid ? `<div class="pl-kv"><span>网格</span><span>${gridHtml(o)}</span></div>` : ''}
@@ -4494,7 +4511,7 @@ function renderPool() {
       <p>股息率按收盘价算,不到 3% 的不放进股票池,没有跟踪价值;跌下来过了 3% 会自己回来。分三层,每份数据只用一次:<b>排雷</b>回答能不能碰,<b>公司质量</b>回答好到什么程度,<b>估值和买入价</b>回答什么时候买。★ 重点关注 = 死雷和活雷都没有 + 公司质量 ≥65 + 综合位置 ≥60% + 利差分位 ≥20%。排雷、年报、综合位置或利差历史对不上的进 ◇ 待验证,不算一般观察。死雷(ST、亏损、连续两年不分红、近 3 年现金流盖不住分红、消费分红率跳升)仍是有风险,买入线上锁。活雷(银行资产质量变差、派息率超过 100%、分红削减、周期景气见顶、股息率异常偏高)进 ⚠ 困境观察:买入线上锁,博弈线 = 合理价 × (1 − 1.5 × 月度波动);跌破才提示左侧轻仓,建议不超过 1/3 仓。质量分 ≥65 且股息率分位 ≥80% 的额外标成优质错杀。瑕疵变成死雷则提示止损清仓;瑕疵解除回到重点关注后,提示右侧可加仓。</p>
       <p><b>第一层 · 死雷(任一触发 → 有风险)</b>:ST / 退市;市盈率为负,或最新年报扣非净利润为负,或扣非净利润连续两期为负;近 3 年经营现金流 / 分红 < 1(金融股不看);连续两年没分红;消费股分红率跳升到 80% 以上且利润下降。<b>活雷(→ 困境观察,不拉黑)</b>:银行资产质量连续两期变差;派息率超过 100%;分红总额削减超过 10% 且不是利润带动(派息率没降、最新季报利润同比不差于 −15% 的仍不算);周期股景气见顶;股息率在近 5 年 85% 分位以上,同时派息率超过 80% 或利润下滑。稳定类单年现金流不再单独排雷。</p>
       <p><b>第二层 · 公司质量</b>:低于 65 分只进一般观察;能打分但缺了整项时标「置信度低」。<b>第三层 · 估值</b>:不再另算估值温度。重点关注要综合位置 ≥60%,并且股息率−国债利差分位 ≥20%。周期股不进重点关注,景气见顶进困境观察。</p>
-      <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动)。<b>分批</b>:不看股息率绝对值,只看这只股票自己的买入线和均线。好公司跌破买入线后分四档,买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动),按 1:1:2:2 份越跌越多买,一天跌穿几档就买几档,不等止跌。困境观察跌破博弈线先试探 1 份,之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,都只在博弈线以下买,合计不超过计划仓位 1/3;收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮结束。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>
+      <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者;近 12 个月分红不到 5 年内高点一半的,过去的股息率是按高分红算的,只用估值。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动)。<b>分批</b>:不看股息率绝对值,只看这只股票自己的买入线和均线。好公司跌破买入线后分四档,买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动),按 1:1:2:2 份越跌越多买,一天跌穿几档就买几档,不等止跌。困境观察跌破博弈线先试探 1 份,之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,都只在博弈线以下买,合计不超过计划仓位 1/3;收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮结束。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>
       <p><b>公司质量</b>(0–100,80 以上优秀、65 以上良好、50 以上一般)= 盈利能力 25(5 年加权平均 ROE、毛利率、净利率)+ 稳定性 20(ROE 波动、利润下滑次数、最新一期利润同比)+ 财务安全 20(资产负债率、流动比率;银行看不良率、拨备覆盖率)+ 现金含金量 15(经营现金流 / 利润)+ 分红质量 20(连续分红年数、分红增长、派息率是否在 30%–75%);5 年里越近的年份权重越大(最新一年 35%,往前 25%、18%、12%、10%);公用事业放宽负债要求,金融企业不看现金流,缺的项按其余满分折算;详情里低于该项一半分数的标红。</p>
       <p><b>结论</b>:有风险 → 暂不考虑,买入线上锁;困境观察 → 买入线上锁,现价高于博弈线写「未到博弈区,多看少动」,跌破后按分批走:还在 5 日线下方写「超跌中 · 只拿试探仓」,当天收盘站回 5 日线或 10 日线写「站回均线 · 可加仓」,三笔都触发写「博弈仓已满」,合计不超过 1/3 仓;待验证 → 等待,先把缺的数据补上;公司质量偏弱、股息率比 10 年国债高不到 2 个百分点 → 等待;没有景气见顶的周期股,综合位置没到 60% → 等待,到了按普通规则走、仓位减半;没到买入价时按差距和自身月度波动估时间(一个月波动以内「1 个月内可能到」,两个月以内「约 1–3 个月」,再远「要等明显回调」,是概率不是预测);现价比合理价贵 30% 及以上 → 「现价比合理价贵 xx%,短期难回落」;到了买入价但还在下跌:公司质量 ≥65 → 可以买,按分批档位越跌越买;其余 → 接近;公司质量一般 → 只观察;其余 → 可以买。第二笔 = 第一笔再回调一个月度波动,跌破可以加仓。</p>
       <p>全部由公开数据按规则自动计算,只帮你缩小范围、管住手,不构成投资建议。</p></details>`;
