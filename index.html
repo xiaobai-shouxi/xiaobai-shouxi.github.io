@@ -564,7 +564,7 @@
   .pl-mt.bad { border-color: rgba(248,113,113,.38); }
   .pl-mt.bad b { color: #fca5a5; }
   .pl-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
-  .pl-af { margin-left: 6px; padding: 2px 22px 2px 8px; height: 24px; border-radius: 999px; border: 1px solid var(--border-soft); background-color: var(--card-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .pl-af { width: 96px; text-overflow: ellipsis; padding: 2px 20px 2px 8px; height: 24px; border-radius: 999px; border: 1px solid var(--border-soft); background-color: var(--card-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .pl-af.on { border-color: rgba(var(--c),.6); color: rgb(var(--c)); }
   .pl-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .pl-scan { margin: -2px 2px 10px; font-size: 12px; color: var(--muted-2); line-height: 1.6; }
@@ -4439,7 +4439,7 @@ function renderPool() {
   const base = (useFocus ? focus : all).filter(o => useFocus || (o.cl.c && inTab(o)));
   const actN = {}; for (const o of base) { const a = actKey(o); actN[a] = (actN[a] || 0) + 1; }
   if (p.act && !actN[p.act]) p.act = '';
-  const evHead = `<span class="lg">结论<select class="pl-af${p.act ? ' on' : ''}" data-plact title="按结论筛选"><option value="">全部 ${base.length}</option>${Object.keys(ACTF).filter(a => actN[a]).map(a => `<option value="${a}"${p.act === a ? ' selected' : ''}>${ACTF[a]} ${actN[a]}</option>`).join('')}</select></span>`;
+  const evHead = `<span class="lg"><select class="pl-af${p.act ? ' on' : ''}" data-plact title="按结论筛选"><option value="">结论 · 全部</option>${Object.keys(ACTF).filter(a => actN[a]).map(a => `<option value="${a}"${p.act === a ? ' selected' : ''}>${ACTF[a]} ${actN[a]}</option>`).join('')}</select></span>`;
   const rows = base.filter(o => !p.act || actKey(o) === p.act).sort((a, b) => {
     if (p.ysort) { const d = (a.yld || 0) - (b.yld || 0); if (d) return d * p.ysort; }
     return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
