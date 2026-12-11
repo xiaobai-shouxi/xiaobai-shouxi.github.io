@@ -4,7 +4,13 @@ on:
   schedule:
     # 北京时间每周六 8:00(cron 用 UTC),周五收盘后的数据已经齐了
     - cron: "0 0 * * 6"
+  # cron-job.org 每周六 8:30 也会触发;当天已扫过时脚本直接跳过,8:00 那次失败才真正补跑
   workflow_dispatch:
+    inputs:
+      force:
+        description: 今天已经扫过也重扫一遍
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,7 +32,12 @@ jobs:
           python-version: "3.12"
 
       - name: 扫描全 A 股
-        run: python3 scripts/pool_scan.py
+        run: |
+          args="${{ inputs.force && '--force' || '' }}"
+          python3 scripts/pool_scan.py $args && exit 0
+          echo "第一次扫描失败,15 分钟后重试"
+          sleep 900
+          python3 scripts/pool_scan.py $args
 
       # 机器人推送的提交不一定触发 Pages 重新构建,推完再主动请求一次
       - name: 提交名单并发布

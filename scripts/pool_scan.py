@@ -226,8 +226,11 @@ def bump(st, code, why):
     return st[code]['n']
 
 
-def main(dry):
+def main(dry, force):
     old = json.load(open(OUT, encoding='utf-8')) if os.path.exists(OUT) else {}
+    if not dry and not force and (old.get('at') or '').startswith(TODAY):
+        log(f'今天 {old["at"][11:16]} 已经扫过,跳过(要重扫加 --force)')
+        return
     members = {x['c']: x for x in old.get('list') or seed()}
     log(f'名单 {len(members)} 只' + ('' if old else '(首次运行,用页面里的手工名单起步)'))
 
@@ -274,7 +277,11 @@ def main(dry):
     add, drop, wait = [], [], []
     for c in pre:
         f = fins.get(c)
-        why = check(f, base[c]['b'], True) if f else ['财报没拉到']
+        if not f:
+            if c in st_in:
+                wait.append({'c': c, 'n': base[c]['n'], 'yld': round(base[c]['yldE'], 4), 'cnt': st_in[c]['n']})
+            continue
+        why = check(f, base[c]['b'], True)
         if why:
             st_in.pop(c, None)
             continue
@@ -343,4 +350,4 @@ def main(dry):
 
 
 if __name__ == '__main__':
-    main('--dry' in sys.argv)
+    main('--dry' in sys.argv, '--force' in sys.argv)
