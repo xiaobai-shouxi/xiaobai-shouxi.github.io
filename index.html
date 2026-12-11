@@ -676,6 +676,12 @@
   .pl-lad b { font-weight: 650; color: var(--text); }
   .pl-lad b.was { color: var(--muted-2); font-weight: 500; }
   .pl-lad b.was i { margin-left: 3px; font-style: normal; font-size: 10px; }
+  .pl-trn { display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .pl-trn b { font-weight: 650; color: var(--text); }
+  .pl-trn b.was { color: #6ee7b7; }
+  .pl-trn b i { margin-left: 6px; font-style: normal; font-size: 11px; font-weight: 600; }
+  .pl-trn b i.nx { color: var(--muted-2); }
+  .pl-trn em { font-style: normal; font-size: 11px; color: var(--muted-2); }
   .pl-grid { font-size: 11px; line-height: 1.45; color: var(--text); }
   .pl-grid em { display: block; font-style: normal; color: var(--muted-2); }
   .pl-ap { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
@@ -3692,7 +3698,7 @@ async function poolRefresh(manual) {
   const needL = keys.filter(k => (!PC.m[k] || now - PC.m[k].t > PL_TTL.m) && ok(k, 'm'));
   const needF = keys.filter(k => (!PC.f[k] || now - PC.f[k].t > PL_TTL.f || (PC.f[k].v && !('d' in (PC.f[k].v.qs?.[0] || {})))) && ok(k, 'f'));
   const dayTtl = aOpen() ? 12 * 36e5 : 24 * 36e5;
-  const needA = keys.filter(k => (!PC.day[k] || now - PC.day[k].t > dayTtl) && ok(k, 'a'));
+  const needA = keys.filter(k => (!PC.day[k] || PC.day[k].v !== 2 || now - PC.day[k].t > dayTtl) && ok(k, 'a'));
   if (!manual && now - (PC.cool || 0) < 10 * 6e4) return renderPool();
   if (!needQ && !needM && !needR && !needD.length && !needK.length && !needL.length && !needF.length && !needA.length) { if (manual) toast(aOpen() ? '数据已是最新' : '数据已是最新 · 现在不是交易时间'); poolT = now; return renderPool(); }
   poolBusy = true;
@@ -3729,9 +3735,9 @@ async function poolRefresh(manual) {
     });
     stop += await poolRun(needA, async k => {
       tick();
-      const d = await klDay(k, 30);
+      const d = await klDay(k, 70);
       if (d.length < 10) return miss(k, 'a');
-      PC.day[k] = { t: Date.now(), d: d.slice(-20) };
+      PC.day[k] = { t: Date.now(), v: 2, d: d.slice(-60) };
       return true;
     });
     saveCache(); pcSave(); poolT = Date.now();
@@ -3818,6 +3824,37 @@ function gridOn(o) {
   if (o.cl.c === 'g' && o.b1 > 0 && p <= o.b1) return true;
   if (o.cl.c === 'k' && o.gamb > 0 && p <= o.gamb) return true;
   return false;
+}
+/* 分批买入,日线 [日期, 最高, 最低, 收盘],今天那根的收盘换成现价。
+   好公司(非困境):跌破买入线后按 买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动) 四档,1:1:2:2 份,越跌越多,不等止跌。
+   困境观察:跌破博弈线先试探 1 份;之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,只在博弈线以下买,合计不超过计划仓位 1/3。
+   收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮算结束 */
+function poolTranche(o, bars) {
+  const p = o.q?.price;
+  if (!(p > 0) || !(o.sm > 0) || !bars?.length) return null;
+  const xs = bars.map(b => [...b]), last = xs[xs.length - 1];
+  if (last[0] === TODAY) { last[3] = p; last[1] = Math.max(last[1], p); last[2] = Math.min(last[2], p); }
+  if (o.cl?.c !== 'k') {
+    if (!(o.b1 > 0) || p > o.b1) return null;
+    let j = xs.length - 1;
+    while (j > 0 && xs[j - 1][3] <= o.b1) j--;
+    const lo = Math.min(p, ...xs.slice(j).map(b => b[2]));
+    return { kind: 'g', lv: [[0, 1], [.5, 1], [1, 2], [1.5, 2]].map(([m, n]) => { const at = o.b1 * (1 - m * o.sm); return { at, n, done: lo <= at }; }) };
+  }
+  const g = o.gamb;
+  if (!(g > 0) || xs.length < 15) return null;
+  const cs = xs.map(b => b[3]), ma = (i, n) => i + 1 < n ? null : cs.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n;
+  let i0 = -1, up = 0;
+  for (let i = 0; i < xs.length; i++) {
+    up = cs[i] > g ? up + 1 : 0;
+    if (i0 < 0 && xs[i][2] <= g) i0 = i;
+    else if (i0 >= 0 && (cs[i] > g * (1 + o.sm) || up >= 10)) i0 = -1;
+  }
+  if (i0 < 0) return null;
+  const hit = (from, n) => { for (let i = from; i < xs.length; i++) { const m = ma(i, n); if (m != null && cs[i] >= m && cs[i] <= g) return i; } return -1; };
+  const i2 = hit(i0 + 1, 5), i3 = i2 < 0 ? -1 : hit(i2, 10), n = xs.length - 1;
+  const step = (i, at) => i < 0 ? { done: false } : { done: true, d: xs[i][0], at: at ?? cs[i], now: i === n };
+  return { kind: 'k', st: [step(i0, g), step(i2), step(i3)], ma5: ma(n, 5), ma10: ma(n, 10), below5: ma(n, 5) != null && cs[n] < ma(n, 5) };
 }
 /* 变更记录按交易日归档。分类和股息率本身都用现价,盘中不再切昨收 */
 const poolCpDay = () => {
@@ -3978,8 +4015,9 @@ function poolCalc(k) {
   o.hiY = o.yp >= .85 && (pr > .8 || npy < -15);
   o.sig = poolSignal(o);
   o.cl = poolClassify(o);
-  o.act = poolAct(o);
   o.amp = dayAmp(PC.day?.[k]?.d);
+  o.tr = poolTranche(o, PC.day?.[k]?.d);
+  o.act = poolAct(o);
   o.grid = gridOn(o);
   return o;
 }
@@ -4032,7 +4070,11 @@ function poolAct(o) {
     const CAP = '建议仓位不超过计划仓位的 1/3。瑕疵解除、回到重点关注之前，不加到标准仓。';
     const why = o.cl.tag || '短期瑕疵';
     const at = distressAct(o.q?.price, o.gamb);
-    if (at === 'bet') return A('distress', `${why}，但价格极度超跌`, `已跌破博弈线 ${o.gamb.toFixed(2)}。左侧可轻仓博弈，建议 1/3 仓。${CAP}`);
+    if (at === 'bet') {
+      const s = o.tr?.st;
+      const t = !s ? '左侧可先试探 1 份,收盘站回 5 日线再加' : s[2].done ? '三笔都已触发,博弈仓已买满' : s[2].now ? '今天收盘站回 10 日线,可加最后 3 份' : s[1].now ? '今天收盘站回 5 日线,可加 2 份' : o.tr.below5 ? '还在 5 日线下方,超跌中,先只拿试探仓' : s[1].done ? `已加过第二笔,等收盘站回 10 日线${o.tr.ma10 ? ` ${o.tr.ma10.toFixed(2)}` : ''}` : '已站上 5 日线,收盘确认后加 2 份';
+      return A('distress', `${why}，但价格极度超跌`, `已跌破博弈线 ${o.gamb.toFixed(2)}。${t}。${CAP}`);
+    }
     if (at === 'above') return A('distress', why, `博弈线 ${o.gamb.toFixed(2)}。未到博弈区，多看少动。${CAP}`);
     return A('distress', why, `博弈价还算不出。${CAP}`);
   }
@@ -4051,9 +4093,10 @@ function poolAct(o) {
   }
   if (g > 0) return A(g <= .05 && o.lv < 3 ? 'near' : 'wait', `差 ${(g * 100).toFixed(1)}% · ${g <= sm ? '1 个月内可能到' : g <= sm * 2 ? '约 1–3 个月' : '要等明显回调'}`, d);
   if (o.sig.k === 'high') return A('wait', `综合位置${POOL_LV[o.lv][1]} · 等回落`, d);
-  if (o.sig.k === 'fall') return A('near', '低于买入线 · 等止跌', d);
+  if (o.sig.k === 'fall' && !(o.qual?.s >= 65)) return A('near', '低于买入线 · 等止跌', d);
   if (o.qual && o.qual.s < 65) return A('wait', '低于买入线 · 公司质量一般,只观察');
-  return A('buy', `${o.sig.k === 'buy2' ? '跌破第二笔 · 可加仓' : '低于买入线 · 可分批建仓'}${cyc ? ' · 周期股仓位减半' : ''}`, cyc ? `${d};${cycD}` : d);
+  const fallD = o.sig.k === 'fall' ? '还在下跌,但公司质量过关:按分批档位越跌越多买,不等止跌' : d;
+  return A('buy', `${o.sig.k === 'buy2' ? '跌破第二笔 · 可加仓' : o.sig.k === 'fall' ? '低于买入线 · 越跌越买' : '低于买入线 · 可分批建仓'}${cyc ? ' · 周期股仓位减半' : ''}`, cyc ? `${fallD};${cycD}` : fallD);
 }
 
 /* 季报的每股经营现金流是年初累计:近 12 个月 = 今年累计 + 上一份年报 − 去年同期累计 */
@@ -4316,7 +4359,16 @@ function renderPool() {
   const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}${o.cl.shine ? '<span class="tg turn">优质错杀</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
   const distressTip = o => {
     if (!(o.gamb > 0) || !(o.q?.price > 0)) return '博弈价还算不出';
-    return o.q.price > o.gamb ? '未到博弈区，多看少动' : '左侧可轻仓博弈';
+    if (o.q.price > o.gamb) return '未到博弈区，多看少动';
+    const s = o.tr?.st;
+    return !s ? '左侧可轻仓博弈' : s[2].done ? '博弈仓已满' : s[2].now || s[1].now ? '站回均线 · 可加仓' : o.tr.below5 ? '超跌中 · 只拿试探仓' : s[1].done ? '等站回 10 日线' : '左侧可轻仓博弈';
+  };
+  const trHtml = o => {
+    const x = o.tr; if (!x) return '';
+    const md = d => d.slice(5).replace('-', '.');
+    if (x.kind === 'g') return `<span class="pl-trn">${x.lv.map((l, i) => `<b class="${l.done ? 'was' : ''}">第 ${i + 1} 档 ${px(l.at)} · ${l.n} 份${l.done ? '<i>已到</i>' : ''}</b>`).join('')}<em>合计 6 份 = 计划仓位。越跌越多买,一天跌穿几档就买几档,不等止跌</em></span>`;
+    const lbl = ['试探 1 份 · 跌破博弈线', '加 2 份 · 收盘站回 5 日线', '加 3 份 · 收盘站回 10 日线'];
+    return `<span class="pl-trn">${x.st.map((s, i) => `<b class="${s.done ? 'was' : ''}">${lbl[i]}${s.done ? `<i>${s.now ? '今天' : md(s.d)} ${px(s.at)}</i>` : i === 1 && x.ma5 ? `<i class="nx">5 日线 ${px(x.ma5)}</i>` : i === 2 && x.ma10 ? `<i class="nx">10 日线 ${px(x.ma10)}</i>` : ''}</b>`).join('')}<em>合计 6 份 = 计划仓位的 1/3。只在博弈线以下买;收盘还在 5 日线下方就是超跌中,先不加</em></span>`;
   };
   const lockLine = o => o.b1 ? `<span class="off" title="当前不用这条买入线"><em>买入线</em><b class="num">${px(o.b1)}</b><i class="lk">锁</i></span>` : '';
   const posCell = o => {
@@ -4334,20 +4386,12 @@ function renderPool() {
   const yCell = o => `<td title="每股分红 ÷ 现价。盘中是实时价，收盘后是收盘价"><b class="num">${o.yld ? pct(o.yld) : '—'}</b></td>`;
   const qTip = o => o.qual ? o.qual.parts.map(x => `${x.n} ${x.s.toFixed(0)}/${x.max}:${x.t}`).join('\n') : '年报不足 3 年,算不出来';
   const ACT = { buy: '可以买', near: '接近', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
-  const ladHtml = o => {
-    if (!o.lad) return '';
-    const rung = (price, rate) => {
-      const was = o.q?.price > 0 && o.q.price <= price;
-      return `<b class="${was ? 'was' : ''}">${(rate * 100).toFixed(1)}% ${px(price)}${was ? '<i>已过</i>' : ''}</b>`;
-    };
-    return `<span class="pl-lad" title="股息刻度，不是买入线。已过表示现价已经低于这一档">${rung(o.lad.p1, o.lad.r1)} | ${rung(o.lad.p2, o.lad.r2)}</span>`;
-  };
   const gridHtml = o => {
     if (!o.grid) return '';
     if (!(o.amp > 0)) return '<span class="pl-grid">已到买点。近 20 日振幅还在算</span>';
     const buyPct = (o.amp * 0.8 * 100).toFixed(1), sellPct = (o.amp * 0.9 * 100).toFixed(1);
     const txt = o.cl.c === 'k'
-      ? `已到博弈区。左侧试错上限 1/3 仓位，不因下跌加仓。网格仅用于原仓位内部高抛低吸：每跌 ${buyPct}% 买 1 份，每涨 ${sellPct}% 卖 1 份。`
+      ? `已到博弈区。仓位按上面的分批走，上限 1/3。网格只在已买的份额里高抛低吸：每跌 ${buyPct}% 买 1 份，每涨 ${sellPct}% 卖 1 份。`
       : `已到买入区。建仓后可参考网格辅助：每跌 ${buyPct}% 买 1 份，每涨 ${sellPct}% 卖 1 份（底仓保持不动）。`;
     return `<span class="pl-grid">${txt}<em>近 20 日平均振幅 ${(o.amp * 100).toFixed(1)}%</em></span>`;
   };
@@ -4363,7 +4407,7 @@ function renderPool() {
     return `<span class="pl-qt"><b class="pl-tp ${qc}">${Q.toFixed(0)}<small>${qn}</small>${o.qual.low ? '<small>置信度低</small>' : ''}</b></span>`;
   };
   const yHead = `<span class="pl-ys" title="最近完整会计年度的每股分红(中期 + 年度)÷ 现价。盘中用实时价，收盘后用收盘价">股息率<button type="button" data-plsort data-dir="-1" class="${p.ysort === -1 ? 'on' : ''}" title="从高到低">↓</button><button type="button" data-plsort data-dir="1" class="${p.ysort === 1 ? 'on' : ''}" title="从低到高">↑</button></span>`;
-  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷和困境观察的买入线上锁，困境股另看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="点开股票看原因、公司质量、阶梯价和网格">结论</span></span>'];
+  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷和困境观察的买入线上锁，困境股另看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="点开股票看原因、公司质量、分批和网格">结论</span></span>'];
   const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + evalCell(o);
   const nc = COLS.length;
   const detail = o => {
@@ -4379,7 +4423,7 @@ function renderPool() {
       <div><h5>能不能买</h5>
         <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? distressTip(o) : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
         <div class="pl-kv"><span>公司质量</span><span class="pl-qd">${qualLine(o)}${o.qual ? o.qual.parts.map(x => `<span class="${x.s / x.max < .5 ? 'lo' : ''}" title="${esc(x.t)}">${x.n} <b>${x.s.toFixed(0)}</b>/${x.max}</span>`).join('') : '<span class="sm">年报不足 3 年,算不出来</span>'}</span></div>
-        ${o.lad ? `<div class="pl-kv"><span>阶梯价</span><span>${ladHtml(o)}</span></div>` : ''}
+        ${o.tr && (o.tr.kind === 'k' || act.a === 'buy') ? `<div class="pl-kv"><span>分批</span><span>${trHtml(o)}</span></div>` : ''}
         ${o.grid ? `<div class="pl-kv"><span>网格</span><span>${gridHtml(o)}</span></div>` : ''}
         <button class="run sm ghost" data-prof="${o.k}">看分红档案 →</button>
       </div></div></td></tr>`;
@@ -4450,9 +4494,9 @@ function renderPool() {
       <p>股息率按收盘价算,不到 3% 的不放进股票池,没有跟踪价值;跌下来过了 3% 会自己回来。分三层,每份数据只用一次:<b>排雷</b>回答能不能碰,<b>公司质量</b>回答好到什么程度,<b>估值和买入价</b>回答什么时候买。★ 重点关注 = 死雷和活雷都没有 + 公司质量 ≥65 + 综合位置 ≥60% + 利差分位 ≥20%。排雷、年报、综合位置或利差历史对不上的进 ◇ 待验证,不算一般观察。死雷(ST、亏损、连续两年不分红、近 3 年现金流盖不住分红、消费分红率跳升)仍是有风险,买入线上锁。活雷(银行资产质量变差、派息率超过 100%、分红削减、周期景气见顶、股息率异常偏高)进 ⚠ 困境观察:买入线上锁,博弈线 = 合理价 × (1 − 1.5 × 月度波动);跌破才提示左侧轻仓,建议不超过 1/3 仓。质量分 ≥65 且股息率分位 ≥80% 的额外标成优质错杀。瑕疵变成死雷则提示止损清仓;瑕疵解除回到重点关注后,提示右侧可加仓。</p>
       <p><b>第一层 · 死雷(任一触发 → 有风险)</b>:ST / 退市;市盈率为负,或最新年报扣非净利润为负,或扣非净利润连续两期为负;近 3 年经营现金流 / 分红 < 1(金融股不看);连续两年没分红;消费股分红率跳升到 80% 以上且利润下降。<b>活雷(→ 困境观察,不拉黑)</b>:银行资产质量连续两期变差;派息率超过 100%;分红总额削减超过 10% 且不是利润带动(派息率没降、最新季报利润同比不差于 −15% 的仍不算);周期股景气见顶;股息率在近 5 年 85% 分位以上,同时派息率超过 80% 或利润下滑。稳定类单年现金流不再单独排雷。</p>
       <p><b>第二层 · 公司质量</b>:低于 65 分只进一般观察;能打分但缺了整项时标「置信度低」。<b>第三层 · 估值</b>:不再另算估值温度。重点关注要综合位置 ≥60%,并且股息率−国债利差分位 ≥20%。周期股不进重点关注,景气见顶进困境观察。</p>
-      <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动)。阶梯价按当前股息率向下取 0.5 个百分点，再加一档，价格 = 全年分红 ÷ 该档股息率；亮起只表示现价到了这一档，不是买入指令。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>
+      <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动)。<b>分批</b>:不看股息率绝对值,只看这只股票自己的买入线和均线。好公司跌破买入线后分四档,买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动),按 1:1:2:2 份越跌越多买,一天跌穿几档就买几档,不等止跌。困境观察跌破博弈线先试探 1 份,之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,都只在博弈线以下买,合计不超过计划仓位 1/3;收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮结束。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>
       <p><b>公司质量</b>(0–100,80 以上优秀、65 以上良好、50 以上一般)= 盈利能力 25(5 年加权平均 ROE、毛利率、净利率)+ 稳定性 20(ROE 波动、利润下滑次数、最新一期利润同比)+ 财务安全 20(资产负债率、流动比率;银行看不良率、拨备覆盖率)+ 现金含金量 15(经营现金流 / 利润)+ 分红质量 20(连续分红年数、分红增长、派息率是否在 30%–75%);5 年里越近的年份权重越大(最新一年 35%,往前 25%、18%、12%、10%);公用事业放宽负债要求,金融企业不看现金流,缺的项按其余满分折算;详情里低于该项一半分数的标红。</p>
-      <p><b>结论</b>:有风险 → 暂不考虑,买入线上锁;困境观察 → 买入线上锁,现价高于博弈线写「未到博弈区,多看少动」,跌破写「左侧可轻仓博弈」,建议不超过 1/3 仓;待验证 → 等待,先把缺的数据补上;公司质量偏弱、股息率比 10 年国债高不到 2 个百分点 → 等待;没有景气见顶的周期股,综合位置没到 60% → 等待,到了按普通规则走、仓位减半;没到买入价时按差距和自身月度波动估时间(一个月波动以内「1 个月内可能到」,两个月以内「约 1–3 个月」,再远「要等明显回调」,是概率不是预测);现价比合理价贵 30% 及以上 → 「现价比合理价贵 xx%,短期难回落」;到了买入价但还在下跌 → 接近;公司质量一般 → 只观察;其余 → 可以买。第二笔 = 第一笔再回调一个月度波动,跌破可以加仓。</p>
+      <p><b>结论</b>:有风险 → 暂不考虑,买入线上锁;困境观察 → 买入线上锁,现价高于博弈线写「未到博弈区,多看少动」,跌破后按分批走:还在 5 日线下方写「超跌中 · 只拿试探仓」,当天收盘站回 5 日线或 10 日线写「站回均线 · 可加仓」,三笔都触发写「博弈仓已满」,合计不超过 1/3 仓;待验证 → 等待,先把缺的数据补上;公司质量偏弱、股息率比 10 年国债高不到 2 个百分点 → 等待;没有景气见顶的周期股,综合位置没到 60% → 等待,到了按普通规则走、仓位减半;没到买入价时按差距和自身月度波动估时间(一个月波动以内「1 个月内可能到」,两个月以内「约 1–3 个月」,再远「要等明显回调」,是概率不是预测);现价比合理价贵 30% 及以上 → 「现价比合理价贵 xx%,短期难回落」;到了买入价但还在下跌:公司质量 ≥65 → 可以买,按分批档位越跌越买;其余 → 接近;公司质量一般 → 只观察;其余 → 可以买。第二笔 = 第一笔再回调一个月度波动,跌破可以加仓。</p>
       <p>全部由公开数据按规则自动计算,只帮你缩小范围、管住手,不构成投资建议。</p></details>`;
   body.innerHTML = mac + log + `<div class="pl-main">${tabs}${table}</div>` + rules;
 }
