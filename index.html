@@ -1458,8 +1458,22 @@ try { S = Object.assign(DEFAULT(), JSON.parse(localStorage.getItem(KEY) || '{}')
 try { C = Object.assign({ divs: {}, quotes: {} }, JSON.parse(localStorage.getItem(CKEY) || '{}')); } catch { C = { divs: {}, quotes: {} }; }
 S.settings = Object.assign(DEFAULT().settings, S.settings);
 S.ai = Object.assign(DEFAULT().ai, { mode: S.ai?.key ? 'ai' : 'local' }, S.ai);
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
-const saveCache = () => { try { localStorage.setItem(CKEY, JSON.stringify(C)); } catch {} };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+/* 持仓和缓存共用一个站点约 5MB 的空间:存不下时先清掉各种缓存,保证持仓写得进去 */
+const save = () => {
+  const v = JSON.stringify(S);
+  if (lsSet(KEY, v)) return;
+  ['xb-pool-cache', 'xb-etf-cache', CKEY].forEach(k => localStorage.removeItem(k));
+  if (!lsSet(KEY, v)) toast('浏览器存储空间不足,刚才的改动没保存上。建议到「设置与数据」导出备份', false);
+};
+/* 分红缓存只留持仓、股票池里的,和 30 天内查过的;还存不下就只留持仓的 */
+const saveCache = () => {
+  const held = new Set(S.holdings.map(hkey)), old = Date.now() - 30 * 864e5;
+  let pool = {}; try { pool = POOL_BY || {}; } catch {}
+  for (const k in C.divs) if (!held.has(k) && !pool[k] && !(C.divs[k]?.t > old)) delete C.divs[k];
+  if (lsSet(CKEY, JSON.stringify(C))) return;
+  lsSet(CKEY, JSON.stringify({ ...C, divs: Object.fromEntries(Object.entries(C.divs).filter(([k]) => held.has(k))) }));
+};
 
 /* ---------- 代码与汇率 ---------- */
 function normCode(mk, code) {
@@ -3495,12 +3509,26 @@ async function poolLoadList() {
 }
 poolLoadList();
 const POOL_LV = [['lv1', '低位'], ['lv2', '偏低'], ['lv3', '适中'], ['lv4', '偏高'], ['lv5', '高位']];
+/* 股票池缓存几百只票的财报和 K 线,远超 localStorage 的 5MB,放 IndexedDB;旧版存在 localStorage 的读一次就搬过去 */
 const PL_CKEY = 'xb-pool-cache';
-let PC;
-try { PC = Object.assign({ k: {}, f: {}, m: {}, day: {} }, JSON.parse(localStorage.getItem(PL_CKEY) || '{}')); } catch { PC = { k: {}, f: {}, m: {}, day: {} }; }
-PC.m ||= {};
-PC.day ||= {};
-const pcSave = () => { try { localStorage.setItem(PL_CKEY, JSON.stringify(PC)); } catch {} };
+const pcEmpty = () => ({ k: {}, f: {}, m: {}, day: {} });
+let PC = pcEmpty(), pcT = 0;
+const pcReady = (async () => {
+  let v = await ocrCacheGet(PL_CKEY);
+  const old = localStorage.getItem(PL_CKEY);
+  if (old) { if (!v) try { v = JSON.parse(old); } catch {} localStorage.removeItem(PL_CKEY); }
+  if (v) PC = Object.assign(pcEmpty(), v);
+  if (old && v) pcSave();
+})().then(() => { if ($('#plBody')) renderPool(); if (PC.mac) renderAll(); });
+/* 离开名单又没持有的票不再留缓存 */
+const pcSave = () => {
+  clearTimeout(pcT);
+  pcT = setTimeout(() => {
+    const keep = new Set([...poolKeys(), ...S.holdings.map(hkey)]);
+    for (const t of ['k', 'f', 'm', 'day']) for (const k in PC[t]) if (!keep.has(k)) delete PC[t][k];
+    ocrCachePut(PL_CKEY, PC);
+  }, 300);
+};
 const poolCfg = () => {
   S.pool = Object.assign({ target: 0, tab: 'g', side: true, open: '', cls: {}, log: [] }, S.pool);
   if (S.pool.sv !== 3) Object.assign(S.pool, { sv: 3, tab: 'g', open: '', cls: {}, log: [] });
@@ -3589,7 +3617,7 @@ async function poolFin(code) {
     gm: num(z.XSMLL), jl: num(z.XSJLL), dr: num(z.ZCFZL), ld: num(z.LD),
   }));
   const ys = qs.filter(z => z.ann).reverse(), x = ys[ys.length - 1];
-  return { fin: /银行|保险|证券/.test(rows[0].ORG_TYPE || ''), y: x?.y, eps: x?.eps, cf: x?.cf, roe: x?.roe, ys, qs };
+  return { fin: /银行|保险|证券/.test(rows[0].ORG_TYPE || ''), y: x?.y, eps: x?.eps, cf: x?.cf, roe: x?.roe, ys, qs: qs.slice(0, 8) };
 }
 /* 预约披露时间表:每只票取最新一期报告期,已披露用实际日,否则用最后一次变更后的预约日 */
 async function poolDisc(codes) {
@@ -3645,6 +3673,7 @@ const aOpen = () => { const d = new Date(), w = d.getDay(), m = d.getHours() * 6
 const usOpen = () => { const d = new Date(), w = d.getDay(), m = d.getHours() * 60 + d.getMinutes(); return (m >= 1280 && w >= 1 && w <= 5) || (m <= 310 && w >= 2 && w <= 6); };
 const PL_TTL = { d: 3 * 864e5, k: 3 * 864e5, m: 7 * 864e5, f: 7 * 864e5, retry: 2 * 36e5 };
 async function poolRefresh(manual) {
+  await pcReady;
   if (poolBusy) return;
   const keys = poolKeys(), now = Date.now();
   const qt = Math.min(...keys.map(k => C.quotes[k]?.t || 0));
