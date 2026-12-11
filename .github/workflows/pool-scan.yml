@@ -1,0 +1,43 @@
+name: 红利股票池扫描
+
+on:
+  schedule:
+    # 北京时间每周六 8:00(cron 用 UTC),周五收盘后的数据已经齐了
+    - cron: "0 0 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: pool-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 扫描全 A 股
+        run: python3 scripts/pool_scan.py
+
+      # 机器人推送的提交不一定触发 Pages 重新构建,推完再主动请求一次
+      - name: 提交名单并发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pool.json
+          git diff --cached --quiet && { echo "名单文件没有变化"; exit 0; }
+          git commit -m "红利股票池每周扫描 $(TZ=Asia/Shanghai date +%F)"
+          git pull --rebase
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true

@@ -564,6 +564,7 @@
   .pl2.wide { grid-template-columns: minmax(0, 1fr) 150px; }
   .pl-main { min-width: 0; }
   .pl-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pl-scan { margin: -2px 2px 10px; font-size: 12px; color: var(--muted-2); line-height: 1.6; }
   .pl-st { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-soft); background: var(--card-2); color: var(--muted); font: inherit; font-size: 13px; white-space: nowrap; cursor: default; }
   .ph-right .pl-st { margin-left: 0; max-width: 100%; }
   .ph-right .pl-st > span { overflow: hidden; text-overflow: ellipsis; }
@@ -3466,12 +3467,33 @@ const PT = { fin: '金融', stable: '稳定', cons: '消费', cyc: '周期', oth
 const POOL_RAW = {
   fin: { 国有大行: '601398 601939 601288 601988 601328 601658', 股份行: '600036 601166 601998', 城商农商行: '601229 600919 601838 601077 601169 601009 002142 600926 601825 600015', 非银: '600901 601318' },
   stable: { 水电核电: '600900 601985 003816 600886 600025', 火电综合能源: '600023 600011 600795 600642 600863 000543 600575 600027', 燃气: '600803', 水务环保: '600461 301109', 运营商: '600941 601728 600050', 公路铁路: '600377 000429 600350 600012 601107 001965 601006 000828' },
-  cons: { 白电: '000651 000333 600690 002032', 食品饮料: '600887 000895 000848 002746 002299 600132 300761', 家居纺服: '603816 002293 600398 002327 603889 600177' },
-  cyc: { 煤炭: '601088 601225 600188 601898 601001 600985 600546 600348 601666 000937', 石油石化: '601857 600028 600938 600256', 航运: '601919 603565 601872 601083', 建筑: '601668 600970 600820 600502', 建材: '600585 002372', 化工钢铁: '601216 600989 600426 600295 601003 600282 600866 600019', 装备: '601717' },
+  cons: { 白电: '000651 000333 600690 002032', 食品饮料: '600887 000895 000848 600132', 家居纺服: '603816 002293 600398 002327 603889 600177' },
+  cyc: { 煤炭: '601088 601225 600188 601898 601001 600985 600546 600348 601666 000937', 石油石化: '601857 600028 600938 600256', 航运: '601919 603565 601872 601083', 建筑: '601668 600970 600820 600502', 建材: '600585 002372', 化工钢铁: '601216 600989 600426 600295 601003 600282 600866 600019', 装备: '601717', 养殖: '002746 002299 300761' },
   oth: { 港口: '601000 601298 600018 001872', 医药: '600566 600750 600285 000999 000538 600332 600380 000513 600351 603998 002727 603207 002262 000423', 传媒: '601928 300770', 机械汽车: '600066 000157 002884 600741' },
 };
-const POOL_DEF = Object.entries(POOL_RAW).flatMap(([t, g]) => Object.entries(g).flatMap(([sub, s]) => s.split(' ').map(c => ({ k: 'A:' + c, t, sub, ind: sub }))));
-const POOL_BY = Object.fromEntries(POOL_DEF.map(x => [x.k, x]));
+const POOL_SEED = Object.entries(POOL_RAW).flatMap(([t, g]) => Object.entries(g).flatMap(([sub, s]) => s.split(' ').map(c => ({ k: 'A:' + c, t, sub, ind: sub }))));
+/* 名单由 scripts/pool_scan.py 每周全 A 股扫描生成 pool.json;拿不到时用上面的手工名单。被移出的股票如果还持有,继续留在看板里 */
+const PL_LKEY = 'xb-pool-list';
+let POOL_DEF, POOL_BY, POOL_SCAN = null;
+function poolUse(scan) {
+  const ord = Object.keys(PT), defs = scan?.list?.length ? scan.list.map(x => ({ k: 'A:' + x.c, t: x.t, sub: x.sub, ind: x.sub, since: x.since })).sort((a, b) => ord.indexOf(a.t) - ord.indexOf(b.t)) : POOL_SEED.slice();
+  const have = new Set(defs.map(d => d.k)), held = new Set(S.holdings.map(hkey));
+  for (const g of scan?.gone || []) if (held.has('A:' + g.c) && !have.has('A:' + g.c)) { defs.push({ k: 'A:' + g.c, t: g.t, sub: g.sub, ind: g.sub, gone: g }); have.add('A:' + g.c); }
+  POOL_DEF = defs; POOL_BY = Object.fromEntries(defs.map(x => [x.k, x])); POOL_SCAN = scan?.list?.length ? scan : null;
+}
+try { poolUse(JSON.parse(localStorage.getItem(PL_LKEY) || 'null')); } catch { poolUse(null); }
+async function poolLoadList() {
+  try {
+    const r = await fetch('pool.json', { cache: 'no-cache' });
+    if (!r.ok) return;
+    const { enter, leave, ...s } = await r.json();
+    if (!s?.list?.length || s.at === POOL_SCAN?.at) return;
+    try { localStorage.setItem(PL_LKEY, JSON.stringify(s)); } catch {}
+    poolUse(s);
+    if ($('#plBody')) { renderPool(); poolRefresh(); }
+  } catch { /* 本地直接打开文件时拿不到,继续用缓存或手工名单 */ }
+}
+poolLoadList();
 const POOL_LV = [['lv1', '低位'], ['lv2', '偏低'], ['lv3', '适中'], ['lv4', '偏高'], ['lv5', '高位']];
 const PL_CKEY = 'xb-pool-cache';
 let PC;
@@ -3562,7 +3584,7 @@ async function poolFin(code) {
   if (!rows.length) return null;
   const num = v => v == null || v === '' ? null : +v;
   const qs = rows.map(z => ({
-    y: dd(z.REPORT_DATE).slice(0, 4), ann: z.REPORT_TYPE === '年报', nm: z.REPORT_DATE_NAME || periodName(z.REPORT_DATE), n: dd(z.NOTICE_DATE) || addDays(dd(z.REPORT_DATE), 120),
+    d: dd(z.REPORT_DATE), y: dd(z.REPORT_DATE).slice(0, 4), ann: z.REPORT_TYPE === '年报', nm: z.REPORT_DATE_NAME || periodName(z.REPORT_DATE), n: dd(z.NOTICE_DATE) || addDays(dd(z.REPORT_DATE), 120),
     eps: num(z.EPSJB), bps: num(z.BPS), cf: num(z.MGJYXJJE), roe: num(z.ROEJQ), kf: num(z.KCFJCXSYJLR), npy: num(z.PARENTNETPROFITTZ), npl: num(z.NONPERLOAN), cov: num(z.BLDKBBL),
     gm: num(z.XSMLL), jl: num(z.XSJLL), dr: num(z.ZCFZL), ld: num(z.LD),
   }));
@@ -3621,7 +3643,7 @@ async function poolRun(list, fn) {
 }
 const aOpen = () => { const d = new Date(), w = d.getDay(), m = d.getHours() * 60 + d.getMinutes(); return w > 0 && w < 6 && m >= 555 && m <= 905; };
 const usOpen = () => { const d = new Date(), w = d.getDay(), m = d.getHours() * 60 + d.getMinutes(); return (m >= 1280 && w >= 1 && w <= 5) || (m <= 310 && w >= 2 && w <= 6); };
-const PL_TTL = { d: 24 * 36e5, k: 3 * 864e5, m: 7 * 864e5, f: 7 * 864e5, retry: 2 * 36e5 };
+const PL_TTL = { d: 3 * 864e5, k: 3 * 864e5, m: 7 * 864e5, f: 7 * 864e5, retry: 2 * 36e5 };
 async function poolRefresh(manual) {
   if (poolBusy) return;
   const keys = poolKeys(), now = Date.now();
@@ -3636,7 +3658,7 @@ async function poolRefresh(manual) {
   const needD = keys.filter(k => (!C.divs[k] || now - C.divs[k].t > PL_TTL.d) && ok(k, 'd'));
   const needK = keys.filter(k => (!PC.k[k] || now - PC.k[k].t > PL_TTL.k) && ok(k, 'k'));
   const needL = keys.filter(k => (!PC.m[k] || now - PC.m[k].t > PL_TTL.m) && ok(k, 'm'));
-  const needF = keys.filter(k => (!PC.f[k] || now - PC.f[k].t > PL_TTL.f || (PC.f[k].v && !('gm' in (PC.f[k].v.qs?.[0] || {})))) && ok(k, 'f'));
+  const needF = keys.filter(k => (!PC.f[k] || now - PC.f[k].t > PL_TTL.f || (PC.f[k].v && !('d' in (PC.f[k].v.qs?.[0] || {})))) && ok(k, 'f'));
   const dayTtl = aOpen() ? 12 * 36e5 : 24 * 36e5;
   const needA = keys.filter(k => (!PC.day[k] || now - PC.day[k].t > dayTtl) && ok(k, 'a'));
   if (!manual && now - (PC.cool || 0) < 10 * 6e4) return renderPool();
@@ -4002,6 +4024,29 @@ function poolAct(o) {
   return A('buy', `${o.sig.k === 'buy2' ? '跌破第二笔 · 可加仓' : '低于买入线 · 可分批建仓'}${cyc ? ' · 周期股仓位减半' : ''}`, cyc ? `${d};${cycD}` : d);
 }
 
+/* 季报的每股经营现金流是年初累计:近 12 个月 = 今年累计 + 上一份年报 − 去年同期累计 */
+function cfTtm(qs, ys) {
+  const q0 = qs[0];
+  if (!q0?.d || q0.cf == null) return null;
+  if (q0.ann) return q0.cf;
+  const ann = ys.find(z => +z.y === +q0.y - 1), prev = qs.find(z => z.d === (+q0.y - 1) + q0.d.slice(4));
+  return ann?.cf != null && prev?.cf != null ? q0.cf + ann.cf - prev.cf : null;
+}
+/* 派息率超过 100% 的归因:近 3 年经营现金流 ≥ 1.5 倍分红、近 12 个月现金流够付分红、最新利润同比不差于 −15%、负债率 2 年内上升不超过 10 个百分点 */
+function prBack(o, ys, qs) {
+  if (o.t === 'fin') return { ok: false, t: '金融股看不了经营现金流,等盈利把分红覆盖回来' };
+  const a0 = ys[ys.length - 1], a2 = ys[ys.length - 3], nq = qs[0];
+  const drNow = Math.max(a0?.dr ?? -Infinity, nq?.dr ?? -Infinity), drUp = a2?.dr != null && isFinite(drNow) ? drNow - a2.dr : null;
+  const ck = [
+    [o.cf3 >= 1.5, o.cf3 != null ? `近 3 年经营现金流是分红的 ${o.cf3.toFixed(1)} 倍` : '近 3 年经营现金流算不出来', '要 1.5 倍以上'],
+    [!(o.cfT < 1), o.cfT != null ? `近 12 个月现金流是分红的 ${o.cfT.toFixed(1)} 倍` : '', '近 12 个月现金流不到分红的 1 倍'],
+    [nq?.npy != null && nq.npy >= -15, nq?.npy != null ? `${nq.nm}利润同比 ${nq.npy >= 0 ? '+' : ''}${nq.npy.toFixed(1)}%` : '没有最新利润', '利润跌超 15%'],
+    [drUp != null && drUp <= 10, drUp != null ? `负债率 ${a2.y} 年以来${drUp >= 0 ? '上升' : '下降'} ${Math.abs(drUp).toFixed(1)} 个百分点` : '负债率历史不足', '负债率升得太快,可能靠加杠杆分红'],
+  ];
+  const bad = ck.filter(c => !c[0]), txt = ck.map(c => c[1]).filter(Boolean).join('、');
+  return bad.length ? { ok: false, t: `${txt};${bad.map(c => c[2]).join('、')},等盈利把分红覆盖回来` } : { ok: true, t: txt };
+}
+
 /* ---------- 分类引擎:死雷 → 活雷(困境观察) → 公司质量 → 估值 / 利差 ---------- */
 const RISK = { st: 'ST / 退市', loss: '亏损', cash: '现金流恶化', div: '分红异常', cyc: '周期透支' };
 const pp1 = v => (v * 100).toFixed(1) + '%';
@@ -4028,6 +4073,14 @@ function poolClassify(o) {
       add(r >= 1, `近 ${y3.length} 年经营现金流 / 分红 = ${r.toFixed(2)}${r < 1 ? ',分红不是靠经营赚来的' : ''}`, 'cash', `现金流覆盖分红 ${r.toFixed(1)} 倍`);
       if (r < 1) hard.push(['cash', `经营现金流 / 分红 ${r.toFixed(2)} < 1`]);
     } else add(null, '经营现金流 / 分红:数据不足', 'cash');
+    /* 年报一年才一份,用最新季报滚动出近 12 个月经营现金流,和最近一个财年的分红比。
+       分母不用按除息日滚动的分红:除息日前后挪动时,12 个月里可能装进两次年度分红。0.8 以上算正常波动 */
+    const q0 = qs[0], ttm = cfTtm(qs, ys), dY = byY[+a0?.y] || o.dps;
+    if (ttm != null && dY > 0) {
+      const r = ttm / dY; o.cfT = r;
+      add(r >= .8, `近 12 个月(截至 ${q0.nm})经营现金流 / ${a0?.y || ''} 财年分红 = ${r.toFixed(2)}${r < .8 ? ',最近的现金流不够付分红' : ''}`, 'cfT', `近 12 个月现金流覆盖分红 ${r.toFixed(1)} 倍`);
+      if (r < .8) live.push(['cfT', '近 12 个月经营现金流不够付分红，等现金流回来']);
+    }
   }
   const fy = +(a0?.y || 0);
   if (fy) {
@@ -4035,7 +4088,13 @@ function poolClassify(o) {
     const pr = a0.eps > 0 && byY[fy] > 0 ? byY[fy] / a0.eps : null; o.pr = pr;
     add(!none2, none2 ? `${fy - 1}、${fy} 两个财年都没分红` : `${fy} 财年${byY[fy] > 0 ? '有' : '暂无'}分红`, 'div', `连续 ${o.cons} 年分红`);
     if (none2) hard.push(['div', '连续两年未分红']);
-    if (pr != null) { add(pr <= 1, `${fy} 年派息率 ${(pr * 100).toFixed(0)}%${pr > 1 ? ',分红超过利润,等盈利把分红覆盖回来' : ''}`, 'pr', `派息率 ${fp(pr)}`); if (pr > 1) live.push(['pr', '派息率超过利润，等盈利把分红覆盖回来']); }
+    if (pr != null && pr <= 1) add(true, `${fy} 年派息率 ${(pr * 100).toFixed(0)}%`, 'pr', `派息率 ${fp(pr)}`);
+    else if (pr != null) {
+      /* 分红超过利润不一定是透支:现金流充足、利润没再大跌、没靠加杠杆撑着,只在质量分里扣分 */
+      const b = prBack(o, ys, qs), head = `${fy} 年派息率 ${(pr * 100).toFixed(0)}%,分红超过利润`;
+      if (b.ok) add(true, `${head};但${b.t},分红有经营现金撑着,不算排雷,只在质量分里扣分`, 'pr', `派息率 ${fp(pr)} · 现金流撑得住`);
+      else { add(false, `${head};${b.t}`, 'pr'); live.push(['pr', '派息率超过利润，等盈利把分红覆盖回来']); }
+    }
     else if (byY[fy] > 0 && !(a0.eps > 0)) add(null, `${fy} 年有分红但没有可用的每股收益,派息率算不出来`, 'pr');
   } else add(null, '没有年报数据,无法核对分红和利润', 'div');
   const dc = o.dgY;
@@ -4107,7 +4166,7 @@ function poolClassify(o) {
   if (P < .2) return { c: 'y', why, tag: `利差分位 ${fp(P)} 偏低` };
   return { c: 'g', why, tag: `质量${qGrade(Q)[1]} · 综合位置 ${fp(pos)}` };
 }
-const GATE = new Set(['st', 'loss', 'cash', 'div', 'pr', 'dg', 'cat', 'hiY']);
+const GATE = new Set(['st', 'loss', 'cash', 'cfT', 'div', 'pr', 'dg', 'cat', 'hiY']);
 const CL = { g: ['重点关注', '★'], y: ['观察', '☆'], k: ['困境观察', '⚠'], d: ['待验证', '◇'], r: ['有风险', '⚠'] };
 const POOL_IND = { 国有大行: '银行', 股份行: '银行', 城商农商行: '银行', 非银: '非银金融', 水电核电: '电力', 火电综合能源: '电力', 燃气: '燃气', 水务环保: '环保', 运营商: '通信', 公路铁路: '公路铁路', 白电: '家电', 建筑: '建筑建材', 建材: '建筑建材', 装备: '机械' };
 const indOf = sub => POOL_IND[sub] || sub;
@@ -4205,7 +4264,8 @@ function renderPool() {
     const n = daysBetween(TODAY, x.d), md = +x.d.slice(5, 7) + '.' + x.d.slice(8);
     return `<div class="cd pl-disc${!x.done && n >= 0 && n <= 7 ? ' soon' : ''}" title="${esc(x.per)}${x.done ? '已披露' : '预约披露'} ${x.d}">${x.done ? '业绩披露' : '预约披露'} ${md}</div>`;
   };
-  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${o.cl.shine ? '<span class="tg turn">优质错杀</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
+  const scanTag = o => { const d = POOL_BY[o.k]; return d?.gone ? `<span class="tg" title="${esc(`${d.gone.d} 移出名单:${d.gone.why}。还持有,所以继续显示`)}">已移出名单</span>` : d?.since && daysBetween(d.since, TODAY) <= 30 ? `<span class="tg" title="${esc(`${d.since} 由全市场扫描加入`)}">新进</span>` : ''; };
+  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}${o.cl.shine ? '<span class="tg turn">优质错杀</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
   const distressTip = o => {
     if (!(o.gamb > 0) || !(o.q?.price > 0)) return '博弈价还算不出';
     return o.q.price > o.gamb ? '未到博弈区，多看少动' : '左侧可轻仓博弈';
@@ -4291,7 +4351,13 @@ function renderPool() {
       ? `<button class="pl-st warn" data-plgo title="点一下重新拉取"><i></i><span>${pend.length ? `${pend.length} 只数据还没拿到` : esc(poolMsg)}</span><b>重试 ↻</b></button>`
       : `<button class="pl-st ok" data-plrefresh title="点一下重新拉取"><i></i><span>数据已是最新${hm ? ` · ${hm}` : ''}</span><b>↻</b></button>`;
   const stat = $('#plStat'); if (stat) stat.innerHTML = status;
-  const tabs = `<div class="pl-tabs">${tabBtn('all', '全部', all)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
+  const sc = POOL_SCAN, lg0 = sc?.log?.[0], nw = lg0 && daysBetween(lg0.d, TODAY) <= 14 ? lg0 : null;
+  const scanTip = !sc ? '' : '<b>名单怎么来的</b>每周扫一遍全 A 股:近 12 个月股息率 ≥3%(一次性特别分红按近三年平均算)、连续分红 ≥5 年(不满 5 年看板只会标只观察)、市值 ≥100 亿、近 3 年扣非净利润都为正、非金融股近 3 年经营现金流盖得住分红。连续两次扫描都达标才加入;股息率跌破 3%、亏损、现金流不够分红或连续两年不分红,连续两次才移出,ST 立即移出。被移出但还持有的继续显示。'
+    + (nw ? `<p>${nw.d} 新增:${nw.add.map(x => x[1]).join('、') || '无'};移出:${nw.del.map(x => `${x[1]}(${x[2]})`).join('、') || '无'}</p>` : '')
+    + (sc.wait?.length ? `<p>待确认进池 ${sc.wait.length} 只,下次扫描还达标就加入:${sc.wait.slice(0, 15).map(x => x.n).join('、')}${sc.wait.length > 15 ? ' 等' : ''}</p>` : '')
+    + (sc.warn?.length ? `<p>待确认移出 ${sc.warn.length} 只,下次扫描还不达标就移出:${sc.warn.slice(0, 15).map(x => `${x.n}(${x.why})`).join('、')}${sc.warn.length > 15 ? ' 等' : ''}</p>` : '');
+  const scanLine = !sc ? '' : `<div class="pl-scan">名单 ${sc.day.slice(5)} 全 A 股扫描 · ${sc.stat.market} 只里选出 ${sc.stat.list} 只${nw ? ` · 新增 ${nw.add.length} · 移出 ${nw.del.length}` : ''}${sc.wait?.length ? ` · 待确认进池 ${sc.wait.length}` : ''}${sc.warn?.length ? ` · 待确认移出 ${sc.warn.length}` : ''}<i class="qtip" tabindex="0" data-tip="${esc(scanTip)}">?</i></div>`;
+  const tabs = `${scanLine}<div class="pl-tabs">${tabBtn('all', '全部', all)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
   const gs = all.filter(o => o.cl.c === 'g');
   const distOf = xs => { const m = {}; for (const o of xs) { const n = indOf(o.sub); m[n] = (m[n] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
   const concLine = (lbl, xs, min) => { if (xs.length < min) return ''; const d = distOf(xs), t = d[0];
