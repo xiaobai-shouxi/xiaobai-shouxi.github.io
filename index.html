@@ -580,12 +580,19 @@
   .sim-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 12px; }
   .sim-pick { margin: 4px 0 10px; font-size: 13px; font-weight: 650; }
   .sim-pick:empty { display: none; margin: 0; }
-  .sim-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--border-soft); border-radius: 14px; background: var(--card-2); overflow: hidden; }
-  .sim-kpis div { padding: 8px 10px; min-width: 0; }
-  .sim-kpis div + div { border-left: 1px solid var(--border-soft); }
-  .sim-kpis span { display: block; font-size: 11px; color: var(--muted-2); }
-  .sim-kpis b { display: block; font-size: 15px; margin-top: 2px; }
-  .sim-kpis em { display: block; margin-top: 1px; font-style: normal; font-size: 11px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sim-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .sim-kpis .pl-mt { padding: 10px 12px; }
+  .sim-kpis .pl-mt b { font-size: 18px; }
+  #plSimDlg { --card: #131c30; --card-2: #0e1626; --border: #26334d; --border-soft: #1c2740; }
+  #plSimDlg input, #plSimDlg select { background-color: var(--card); border-color: var(--border-soft); border-radius: 12px; }
+  #plSimDlg .seg { gap: 8px; padding: 0; border: 0; background: transparent; border-radius: 0; }
+  #plSimDlg .seg-btn { border-radius: 12px; border: 1px solid var(--border-soft); background: var(--card-2); color: var(--muted); }
+  #plSimDlg .seg-btn.active { background: rgba(251,191,36,.1); color: var(--text); border-color: rgba(251,191,36,.55); box-shadow: none; }
+  #plSimDlg button.run.ghost { width: auto; margin: 0; border-radius: 12px; background: var(--card-2); color: var(--muted); border: 1px solid var(--border-soft); box-shadow: none; font-weight: 650; }
+  #plSimDlg button.run.ghost:hover { color: var(--text); border-color: rgba(251,191,36,.55); background: rgba(251,191,36,.1); }
+  #plSimDlg .sim-hits button { border-radius: 12px; }
+  #plSimDlg .sim-hits button:hover { background: rgba(251,191,36,.1); }
+  #plSimDlg .sim-tbl tr.was td { color: inherit; }
   #simOut > .box { margin-top: 12px; }
   .pl-af.on { border-color: rgba(var(--c),.6); color: rgb(var(--c)); }
   .pl-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -1220,8 +1227,6 @@
     .xb-dlg, .xb-dlg.wide, #arrival, #xbAsk { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 26px 26px 0 0; max-height: 90vh; border-bottom: 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
     .sim-grid { grid-template-columns: 1fr; }
     .sim-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .sim-kpis div:nth-child(3n + 1) { border-left: 0; }
-    .sim-kpis div:nth-child(n + 4) { border-top: 1px solid var(--border-soft); }
     .xb-dlg[open] { animation: sheet-in .3s cubic-bezier(.2,.9,.3,1); }
     #xbToast { bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)); }
   }
@@ -4588,9 +4593,20 @@ const planRows = xs => (xs || []).filter(x => x.p > 0 && x.n > 0).map(x => ({ p:
 const planCost = rows => { const n = rows.reduce((a, x) => a + x.n, 0); return n ? rows.reduce((a, x) => a + x.p * x.n, 0) / n : 0; };
 const planSettle = (buys, sells) => {
   const sn = buys.reduce((a, x) => a + x.n, 0), sc = buys.reduce((a, x) => a + x.p * x.n, 0), cost = sn ? sc / sn : 0;
-  let left = sn, sold = 0, back = 0;
-  for (const x of sells) { const n = Math.min(left, x.n); if (!(n > 0)) continue; back += n * x.p; sold += n; left -= n; }
-  return { sn, sc, cost, sold, left, back, ask: sells.reduce((a, x) => a + x.n, 0), profit: back - cost * sold };
+  const ask = sells.reduce((a, x) => a + x.n, 0);
+  const lots = sells.map(x => ({ p: x.p, n: x.n, take: 0 }));
+  if (ask > sn && sn > 0) {
+    let used = 0;
+    lots.forEach((x, i) => {
+      const n = i === lots.length - 1 ? sn - used : Math.min(sn - used, Math.round(sn * x.n / ask));
+      x.take = Math.max(0, n); used += x.take;
+    });
+  } else {
+    let left = sn;
+    for (const x of lots) { x.take = Math.min(left, x.n); left -= x.take; }
+  }
+  const sold = lots.reduce((a, x) => a + x.take, 0), back = lots.reduce((a, x) => a + x.take * x.p, 0);
+  return { sn, sc, cost, sold, left: sn - sold, back, ask, lots, profit: back - cost * sold };
 };
 const planYen = n => (n < 0 ? '-' : '') + money(Math.abs(n), 0);
 const planDrop = (g, o) => {
@@ -4599,6 +4615,13 @@ const planDrop = (g, o) => {
   if (!(base > 0)) return [];
   const ps = []; for (let i = 0; i < n && base * (1 - step * i) > 0; i++) ps.push(base * (1 - step * i));
   return planSplit(ps, ps.map(() => 1), g.shares);
+};
+const planScale = (rows, total) => {
+  const xs = (rows || []).map(x => ({ p: +x.p || 0, n: Math.round(+x.n) || 0 })).filter(x => x.p > 0);
+  const t = Math.max(0, Math.round(+total || 0));
+  if (!xs.length || !t) return xs;
+  const sum = xs.reduce((a, x) => a + x.n, 0);
+  return planSplit(xs.map(x => x.p), sum > 0 ? xs.map(x => x.n) : xs.map(() => 1), t);
 };
 const planSellGen = (g, cost) => {
   const base = g.sellFrom === 'px' ? +g.sellPx : cost, n = Math.min(12, Math.max(1, Math.round(+g.sellN) || 3)), step = Math.max(.5, +g.sellPct || 10) / 100;
@@ -4657,6 +4680,28 @@ function planFields() {
   } finally { planLock--; }
   planRef();
 }
+function planRefocus(fn) {
+  const el = document.activeElement, id = el?.id || '', a = el?.selectionStart, b = el?.selectionEnd;
+  fn();
+  const n = id && document.getElementById(id);
+  if (!n) return;
+  n.focus();
+  try { if (a != null && n.setSelectionRange) n.setSelectionRange(a, b); } catch { /* 数字框没有选区 */ }
+}
+function planLive(id) {
+  const g = planSync();
+  let rebuild = false;
+  if (id === 'simSh') { g.rungs = planScale(g.rungs, g.shares); g.sells = planScale(g.sells, g.shares); rebuild = true; }
+  else if (id === 'simDp' || id === 'simDn' || id === 'simFrom') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); rebuild = true; }
+  else if (id === 'simSp' || id === 'simSn' || id === 'simSpx' || id === 'simSf') { g.sells = planSellGen(g, planCost(planRows(g.rungs))); rebuild = true; }
+  else if (document.activeElement?.closest?.('[data-buy]') && document.activeElement.matches?.('[data-rn]')) {
+    g.shares = g.rungs.reduce((a, x) => a + (x.n || 0), 0);
+    const sh = $('#simSh'); if (sh) sh.value = g.shares || 0;
+  }
+  save();
+  if (rebuild) planRefocus(() => planFields());
+  planOut();
+}
 function planSearch(q) {
   const box = $('#simHits'); if (!box) return;
   const s = q.replace(/\s+/g, '').toLowerCase();
@@ -4675,9 +4720,10 @@ function planOut() {
   const div = o?.dps > 0 && sn ? o.dps * sn : 0, rate = s.sold ? s.profit / (s.cost * s.sold) : 0;
   const gain = s.sold ? (s.profit > 0 ? '+' : '') + planYen(s.profit) : '—';
   const line = o?.cl?.c === 'k' ? o.gamb : o?.b1, lineN = o?.cl?.c === 'k' ? '博弈线' : '买入线';
-  const note = !o || !s.sold ? '' : s.ask > s.sn ? `止盈按持仓 ${s.sn.toLocaleString('zh-CN')} 股算` : s.left ? `止盈后还剩 ${s.left.toLocaleString('zh-CN')} 股` : '';
-  const kpi = (k, v, sub, gold) => `<div><span>${k}</span><b class="num${gold ? ' gold' : ''}">${v}</b><em>${sub}</em></div>`;
-  const row = (x, i, done, extra) => `<tr class="${done ? 'was' : ''}"><td>第 ${i + 1} 档</td><td class="num">${planPx(x.p)}</td><td>${extra}</td><td class="num">${x.n.toLocaleString('zh-CN')}</td><td class="num">${money(x.p * x.n, 0)}</td><td>${done ? '已到' : '未到'}</td></tr>`;
+  const note = !o || !s.sold ? '' : s.ask > s.sn ? `止盈股数超过持仓，按比例分成 ${s.lots.map(x => x.take.toLocaleString('zh-CN')).join('、')}` : s.left ? `止盈后还剩 ${s.left.toLocaleString('zh-CN')} 股` : '';
+  const kpi = (k, v, sub, gold) => `<div class="pl-mt"><span>${k}</span><b class="num${gold ? ' gold' : ''}">${v}</b><em>${sub}</em></div>`;
+  const chg = v => v == null || !isFinite(v) ? '—' : `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</span>`;
+  const row = (x, i, done, extra) => `<tr class="${done ? 'was' : ''}"><td>第 ${i + 1} 档</td><td class="num">${planPx(x.p)}</td><td>${extra}</td><td class="num">${x.n.toLocaleString('zh-CN')}</td><td class="num">${money(x.p * x.n, 0)}</td><td>${done ? '<i class="pl-ap buy">已到</i>' : '<i class="pl-ap wait">未到</i>'}</td></tr>`;
   box.innerHTML = !o ? '<div class="empty">选一只股票后,右边显示成本和收益</div>' : `
     <p class="sim-now">${esc(o.name)} ${o.code} · 现价 ${planPx(px)} · 股息率 ${o.yld ? pct(o.yld) : '—'} · ${lineN} ${planPx(line)}</p>
     <div class="sim-kpis">
@@ -4689,10 +4735,10 @@ function planOut() {
     </div>
     ${note ? `<p class="sim-now">${note}</p>` : ''}
     <div class="box"><div class="sec-h">分批建仓<small>现价到了才算买到</small></div>
-      ${buys.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>触发价</th><th>较现价</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${buys.map((x, i) => row(x, i, px > 0 && px <= x.p, px ? ((x.p / px - 1) * 100).toFixed(1) + '%' : '—')).join('')}</tbody></table></div>` : '<div class="empty">还没有买入档</div>'}
+      ${buys.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>触发价</th><th>较现价</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${buys.map((x, i) => row(x, i, px > 0 && px <= x.p, chg(px ? (x.p / px - 1) * 100 : null))).join('')}</tbody></table></div>` : '<div class="empty">还没有买入档</div>'}
     </div>
     <div class="box"><div class="sec-h">分批止盈<small>现价到了才算卖出</small></div>
-      ${sells.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>卖出价</th><th>较成本</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${sells.map((x, i) => row(x, i, px >= x.p, cost ? '+' + ((x.p / cost - 1) * 100).toFixed(1) + '%' : '—')).join('')}</tbody></table></div>` : '<div class="empty">先有建仓成本,才能往上排止盈</div>'}
+      ${s.lots.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>卖出价</th><th>较成本</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${s.lots.map((x, i) => row({ p: x.p, n: x.take }, i, px >= x.p, chg(cost ? (x.p / cost - 1) * 100 : null))).join('')}</tbody></table></div>` : '<div class="empty">先有建仓成本,才能往上排止盈</div>'}
     </div>`;
 }
 function planTick() { if ($('#plSimDlg')?.open) { planRef(); planOut(); } }
@@ -4713,11 +4759,9 @@ function planBind() {
     if (planLock) return;
     if (e.target.id === 'simQ') return planSearch(e.target.value);
     if (!e.target.closest('#simLeft')) return;
-    planSync();
-    if (e.target.id === 'simSf') planFields();
-    planOut();
+    planLive(e.target.id);
   });
-  d.addEventListener('change', e => { if (planLock) return; if (e.target.id === 'simSf' || e.target.id === 'simFrom') { planSync(); planFields(); planOut(); } });
+  d.addEventListener('change', e => { if (planLock || !e.target.closest('#simLeft') || e.target.id === 'simQ') return; planLive(e.target.id); });
   d.addEventListener('click', e => {
     const pick = e.target.closest('[data-pick]');
     const fillSell = g => { g.sells = planSellGen(g, planCost(planRows(g.rungs))); };
