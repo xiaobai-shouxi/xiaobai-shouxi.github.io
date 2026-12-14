@@ -577,6 +577,8 @@
   .sim-rung button { border: 0; background: transparent; color: var(--muted-2); font-size: 16px; cursor: pointer; }
   .sim-tbl tr.was td { color: #6ee7b7; }
   .sim-now { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  .sim-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .sim-sum .stat b { font-size: 18px; }
   .pl-af.on { border-color: rgba(var(--c),.6); color: rgb(var(--c)); }
   .pl-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .pl-scan { margin: -2px 2px 10px; font-size: 12px; color: var(--muted-2); line-height: 1.6; }
@@ -1207,6 +1209,7 @@
 
     .foot { padding-top: 18px; font-size: 11px; }
     .xb-dlg, .xb-dlg.wide, #arrival, #xbAsk { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 26px 26px 0 0; max-height: 90vh; border-bottom: 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+    .sim-sum { grid-template-columns: 1fr; }
     .xb-dlg[open] { animation: sheet-in .3s cubic-bezier(.2,.9,.3,1); }
     #xbToast { bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)); }
   }
@@ -4571,6 +4574,13 @@ const planSys = (o, shares) => {
 };
 const planRows = xs => (xs || []).filter(x => x.p > 0 && x.n > 0).map(x => ({ p: +x.p, n: Math.round(+x.n) }));
 const planCost = rows => { const n = rows.reduce((a, x) => a + x.n, 0); return n ? rows.reduce((a, x) => a + x.p * x.n, 0) / n : 0; };
+const planSettle = (buys, sells) => {
+  const sn = buys.reduce((a, x) => a + x.n, 0), sc = buys.reduce((a, x) => a + x.p * x.n, 0), cost = sn ? sc / sn : 0;
+  let left = sn, sold = 0, back = 0;
+  for (const x of sells) { const n = Math.min(left, x.n); if (!(n > 0)) continue; back += n * x.p; sold += n; left -= n; }
+  return { sn, sc, cost, sold, left, back, ask: sells.reduce((a, x) => a + x.n, 0), profit: back - cost * sold };
+};
+const planYen = n => (n < 0 ? '-' : '') + money(Math.abs(n), 0);
 const planDrop = (g, o) => {
   const line = o?.cl?.c === 'k' ? o.gamb : o?.b1, base = g.dropFrom === 'now' ? o?.q?.price : (line || o?.q?.price);
   const n = Math.min(12, Math.max(1, Math.round(+g.dropN) || 4)), step = Math.max(.5, +g.dropPct || 5) / 100;
@@ -4652,17 +4662,22 @@ function planSearch(q) {
 function planOut() {
   const box = $('#simOut'); if (!box) return;
   const g = planCfg(), o = planStock(), px = o?.q?.price || 0;
-  const buys = planRows(g.rungs), sn = buys.reduce((a, x) => a + x.n, 0), sc = buys.reduce((a, x) => a + x.p * x.n, 0);
-  const cost = planCost(buys), hit = buys.filter(x => px > 0 && px <= x.p);
+  const buys = planRows(g.rungs), sells = planRows(g.sells), s = planSettle(buys, sells);
+  const { sn, sc, cost } = s, hit = buys.filter(x => px > 0 && px <= x.p);
   const hn = hit.reduce((a, x) => a + x.n, 0), hc = hit.reduce((a, x) => a + x.p * x.n, 0), ha = hn ? hc / hn : 0;
   const pnl = hn && px ? (px - ha) * hn : 0;
-  const sells = planRows(g.sells);
+  const div = o?.dps > 0 && sn ? o.dps * sn : 0, rate = s.sold ? s.profit / (s.cost * s.sold) : 0;
+  const gain = s.sold ? (s.profit > 0 ? '+' : '') + planYen(s.profit) : '—';
+  const gainEm = !s.sold ? '还没排止盈' : `收回 ${money(s.back, 0)} · ${s.profit > 0 ? '+' : ''}${(rate * 100).toFixed(1)}%${s.ask > s.sn ? ` · 止盈股数超过持仓,按 ${s.sn.toLocaleString('zh-CN')} 股算` : s.left ? ` · 还剩 ${s.left.toLocaleString('zh-CN')} 股没卖` : ''}`;
+  const sum = $('#simSum');
+  if (sum) sum.innerHTML = !o ? '' : `
+    <div class="stat"><span>总成本</span><b class="num">${sn ? money(sc, 0) : '—'}</b><em>${sn ? `均价 ${planPx(cost)} · ${sn.toLocaleString('zh-CN')} 股` : '还没有买入档'}</em></div>
+    <div class="stat"><span>止盈后收益</span><b class="num ${s.profit > 0 ? 'gold' : ''}">${gain}</b><em>${gainEm}</em></div>
+    <div class="stat"><span>一年股息</span><b class="num gold">${div ? money(div, 0) : '—'}</b><em>${div ? `买完持有、还没卖 · 成本股息率 ${cost ? pct(o.dps / cost) : '—'}` : '这只没有分红数据'}</em></div>`;
   const row = (x, i, done, extra) => `<tr class="${done ? 'was' : ''}"><td>第 ${i + 1} 档</td><td class="num">${planPx(x.p)}</td><td>${extra}</td><td class="num">${x.n.toLocaleString('zh-CN')}</td><td class="num">${money(x.p * x.n, 0)}</td><td>${done ? '已到' : '未到'}</td></tr>`;
   box.innerHTML = !o ? '<div class="empty">选一只股票后,这里按现价算出每一档买多少、卖多少</div>' : `
     <div class="grid g2">
-      <div class="stat"><span>全部买完的成本</span><b class="num">${planPx(cost)}</b><em>投入 ${money(sc, 0)} · ${sn.toLocaleString('zh-CN')} 股</em></div>
-      <div class="stat"><span>按现价浮盈</span><b class="num ${pnl > 0 ? 'gold' : ''}">${hn ? (pnl >= 0 ? '+' : '') + money(pnl, 0) : '—'}</b><em>${hn ? `已买 ${hn.toLocaleString('zh-CN')} 股,成本 ${planPx(ha)}` : '现价还没碰到任何一档'}</em></div>
-      <div class="stat"><span>成本股息率</span><b class="num gold">${o.dps > 0 && cost ? pct(o.dps / cost) : '—'}</b><em>现价股息率 ${o.yld ? pct(o.yld) : '—'}</em></div>
+      <div class="stat"><span>按现价浮盈</span><b class="num ${pnl > 0 ? 'gold' : ''}">${hn ? (pnl > 0 ? '+' : '') + planYen(pnl) : '—'}</b><em>${hn ? `已买 ${hn.toLocaleString('zh-CN')} 股,成本 ${planPx(ha)}` : '现价还没碰到任何一档'}</em></div>
       <div class="stat"><span>已触发</span><b class="num">${hit.length}/${buys.length}</b><em>现价 ${planPx(px)}</em></div>
     </div>
     <div class="box"><div class="sec-h">分批建仓<small>现价低于这一档才算买到</small></div>
@@ -4677,6 +4692,7 @@ function planOpen() {
   const d = $('#plSimDlg'); if (!d) return;
   d.innerHTML = `<div class="dlg-head"><b>模拟建仓</b><button type="button" class="dlg-x" data-close title="关闭">×</button></div>
     <p class="dlg-msg">按你填的股数和价位试算。数据只存在这台浏览器,不会写进持仓。</p>
+    <div class="sim-sum" id="simSum"></div>
     <div class="grid gside"><div class="box" id="simLeft"></div><div id="simOut"></div></div>`;
   const g = planCfg();
   if (g.mode === 'drop' && g.made !== 'drop') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); }
