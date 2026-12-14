@@ -576,9 +576,17 @@
   .sim-rung { display: grid; grid-template-columns: 1fr 1fr 32px; gap: 6px; margin-bottom: 6px; }
   .sim-rung button { border: 0; background: transparent; color: var(--muted-2); font-size: 16px; cursor: pointer; }
   .sim-tbl tr.was td { color: #6ee7b7; }
-  .sim-now { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
-  .sim-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-  .sim-sum .stat b { font-size: 18px; }
+  .sim-now { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+  .sim-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 12px; }
+  .sim-pick { margin: 4px 0 10px; font-size: 13px; font-weight: 650; }
+  .sim-pick:empty { display: none; margin: 0; }
+  .sim-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--border-soft); border-radius: 14px; background: var(--card-2); overflow: hidden; }
+  .sim-kpis div { padding: 8px 10px; min-width: 0; }
+  .sim-kpis div + div { border-left: 1px solid var(--border-soft); }
+  .sim-kpis span { display: block; font-size: 11px; color: var(--muted-2); }
+  .sim-kpis b { display: block; font-size: 15px; margin-top: 2px; }
+  .sim-kpis em { display: block; margin-top: 1px; font-style: normal; font-size: 11px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #simOut > .box { margin-top: 12px; }
   .pl-af.on { border-color: rgba(var(--c),.6); color: rgb(var(--c)); }
   .pl-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .pl-scan { margin: -2px 2px 10px; font-size: 12px; color: var(--muted-2); line-height: 1.6; }
@@ -1063,6 +1071,7 @@
     .main { width: 100%; }
     .panel { padding: 18px 16px 20px; }
     .g2, .g3 { grid-template-columns: 1fr; }
+    .sim-grid { grid-template-columns: 1fr; }
     .gside { grid-template-columns: 1fr !important; }
     .hero-kpis { grid-template-columns: repeat(2, 1fr); }
     .ov-hero { grid-template-columns: 1fr; }
@@ -1209,7 +1218,10 @@
 
     .foot { padding-top: 18px; font-size: 11px; }
     .xb-dlg, .xb-dlg.wide, #arrival, #xbAsk { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 26px 26px 0 0; max-height: 90vh; border-bottom: 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
-    .sim-sum { grid-template-columns: 1fr; }
+    .sim-grid { grid-template-columns: 1fr; }
+    .sim-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sim-kpis div:nth-child(3n + 1) { border-left: 0; }
+    .sim-kpis div:nth-child(n + 4) { border-top: 1px solid var(--border-soft); }
     .xb-dlg[open] { animation: sheet-in .3s cubic-bezier(.2,.9,.3,1); }
     #xbToast { bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)); }
   }
@@ -4612,11 +4624,8 @@ function planSync() {
 }
 function planRef() {
   const el = $('#simRef'); if (!el) return;
-  const o = planStock(), g = planCfg();
-  if (!o) { el.innerHTML = '<span class="sm">先从上面选一只股票。现价、买入线和博弈线会显示在这里</span>'; return; }
-  const line = o.cl?.c === 'k' ? o.gamb : o.b1, lineN = o.cl?.c === 'k' ? '博弈线' : '买入线';
-  const chip = (n, v) => `<span class="sim-chip"><span>${n}</span><b class="num">${v}</b></span>`;
-  el.innerHTML = chip('股票', `${esc(o.name)} ${o.code}`) + chip('现价', planPx(o.q?.price)) + chip('股息率', o.yld ? pct(o.yld) : '—') + chip(lineN, planPx(line)) + chip('月波动', o.sm ? pct(o.sm, 1) : '—') + (g.mode === 'price' ? '' : '');
+  const o = planStock();
+  el.textContent = o ? `${o.name} · ${o.code}` : '';
 }
 function planFields() {
   planLock++;
@@ -4624,19 +4633,17 @@ function planFields() {
   const dist = o?.cl?.c === 'k';
   const ed = (rows, tag) => rows.length ? `<div class="sim-rungs">${rows.map((r, i) => `<div class="sim-rung" data-${tag}><input type="number" data-rp step="0.001" min="0" placeholder="价格" value="${r.p || ''}" /><input type="number" data-rn step="100" min="0" placeholder="股数" value="${r.n || ''}" /><button type="button" data-${tag}del="${i}" title="删除这一档">×</button></div>`).join('')}</div>` : '';
   const rungs = g.mode === 'price'
-    ? `${ed(g.rungs, 'buy')}<div class="chips"><button type="button" class="run sm ghost" data-badd>加一档</button><button type="button" class="run sm ghost" data-ssys>按系统规则填</button></div>
-      <p class="hint">${dist ? '困境股从博弈线起,往下 0、0.5、1 个月波动,股数按 1:2:3。' : '从买入线起,往下 0、0.5、1、1.5 个月波动,股数按 1:1:2:2。'}生成后每一档都能改、能删,也可以再加。</p>`
+    ? `${ed(g.rungs, 'buy')}<div class="chips"><button type="button" class="run sm ghost" data-badd>加一档</button><button type="button" class="run sm ghost" data-ssys>按系统规则填</button></div>`
     : `<div class="row"><div><label>起点</label><select id="simFrom"><option value="line" ${g.dropFrom === 'line' ? 'selected' : ''}>${dist ? '博弈线' : '买入线'}</option><option value="now" ${g.dropFrom === 'now' ? 'selected' : ''}>现价</option></select></div>
         <div><label>每档跌幅 %</label><input type="number" id="simDp" value="${g.dropPct}" min="0.5" step="0.5" /></div></div>
       <label>生成档数</label><input type="number" id="simDn" value="${g.dropN}" min="1" max="12" step="1" />
       <div class="chips"><button type="button" class="run sm ghost" data-bdrop>按跌幅生成</button><button type="button" class="run sm ghost" data-badd>加一档</button></div>
-      ${ed(g.rungs, 'buy')}
-      <p class="hint">第 1 档是起点价,之后每跌一个幅度一档,股数平均分。生成后可以改每一档,也可以再加或删掉。</p>`;
-  try { left.innerHTML = `<div class="sec-h">模拟参数<small>只存在这台浏览器</small></div>
+      ${ed(g.rungs, 'buy')}`;
+  try { left.innerHTML = `<div class="sec-h">操作</div>
     <label>股票</label>
     <input type="text" id="simQ" placeholder="搜索名称 / 代码" autocomplete="off" spellcheck="false" />
     <div class="sim-hits" id="simHits"></div>
-    <div class="sim-ref" id="simRef"></div>
+    <div class="sim-pick" id="simRef"></div>
     <label>计划股数</label><input type="number" id="simSh" min="0" step="100" value="${g.shares || 0}" />
     <div class="seg" style="margin:12px 0"><button type="button" class="seg-btn${g.mode === 'price' ? ' active' : ''}" data-mode="price">按价格</button><button type="button" class="seg-btn${g.mode === 'drop' ? ' active' : ''}" data-mode="drop">按跌幅</button></div>
     ${rungs}
@@ -4646,8 +4653,7 @@ function planFields() {
     <div class="row"><div ${g.sellFrom === 'px' ? '' : 'hidden'}><label>自定价格</label><input type="number" id="simSpx" value="${g.sellPx || ''}" min="0" step="0.001" /></div>
       <div><label>生成档数</label><input type="number" id="simSn" value="${g.sellN}" min="1" max="12" step="1" /></div></div>
     <div class="chips"><button type="button" class="run sm ghost" data-sgen>按涨幅生成</button><button type="button" class="run sm ghost" data-xadd>加一档</button></div>
-    ${ed(g.sells, 'sell')}
-    <p class="hint">第 1 档比起点高出一个涨幅才卖。生成后每一档都能改、能删,也可以再加。</p>`;
+    ${ed(g.sells, 'sell')}`;
   } finally { planLock--; }
   planRef();
 }
@@ -4668,22 +4674,24 @@ function planOut() {
   const pnl = hn && px ? (px - ha) * hn : 0;
   const div = o?.dps > 0 && sn ? o.dps * sn : 0, rate = s.sold ? s.profit / (s.cost * s.sold) : 0;
   const gain = s.sold ? (s.profit > 0 ? '+' : '') + planYen(s.profit) : '—';
-  const gainEm = !s.sold ? '还没排止盈' : `收回 ${money(s.back, 0)} · ${s.profit > 0 ? '+' : ''}${(rate * 100).toFixed(1)}%${s.ask > s.sn ? ` · 止盈股数超过持仓,按 ${s.sn.toLocaleString('zh-CN')} 股算` : s.left ? ` · 还剩 ${s.left.toLocaleString('zh-CN')} 股没卖` : ''}`;
-  const sum = $('#simSum');
-  if (sum) sum.innerHTML = !o ? '' : `
-    <div class="stat"><span>总成本</span><b class="num">${sn ? money(sc, 0) : '—'}</b><em>${sn ? `均价 ${planPx(cost)} · ${sn.toLocaleString('zh-CN')} 股` : '还没有买入档'}</em></div>
-    <div class="stat"><span>止盈后收益</span><b class="num ${s.profit > 0 ? 'gold' : ''}">${gain}</b><em>${gainEm}</em></div>
-    <div class="stat"><span>一年股息</span><b class="num gold">${div ? money(div, 0) : '—'}</b><em>${div ? `买完持有、还没卖 · 成本股息率 ${cost ? pct(o.dps / cost) : '—'}` : '这只没有分红数据'}</em></div>`;
+  const line = o?.cl?.c === 'k' ? o.gamb : o?.b1, lineN = o?.cl?.c === 'k' ? '博弈线' : '买入线';
+  const note = !o || !s.sold ? '' : s.ask > s.sn ? `止盈按持仓 ${s.sn.toLocaleString('zh-CN')} 股算` : s.left ? `止盈后还剩 ${s.left.toLocaleString('zh-CN')} 股` : '';
+  const kpi = (k, v, sub, gold) => `<div><span>${k}</span><b class="num${gold ? ' gold' : ''}">${v}</b><em>${sub}</em></div>`;
   const row = (x, i, done, extra) => `<tr class="${done ? 'was' : ''}"><td>第 ${i + 1} 档</td><td class="num">${planPx(x.p)}</td><td>${extra}</td><td class="num">${x.n.toLocaleString('zh-CN')}</td><td class="num">${money(x.p * x.n, 0)}</td><td>${done ? '已到' : '未到'}</td></tr>`;
-  box.innerHTML = !o ? '<div class="empty">选一只股票后,这里按现价算出每一档买多少、卖多少</div>' : `
-    <div class="grid g2">
-      <div class="stat"><span>按现价浮盈</span><b class="num ${pnl > 0 ? 'gold' : ''}">${hn ? (pnl > 0 ? '+' : '') + planYen(pnl) : '—'}</b><em>${hn ? `已买 ${hn.toLocaleString('zh-CN')} 股,成本 ${planPx(ha)}` : '现价还没碰到任何一档'}</em></div>
-      <div class="stat"><span>已触发</span><b class="num">${hit.length}/${buys.length}</b><em>现价 ${planPx(px)}</em></div>
+  box.innerHTML = !o ? '<div class="empty">选一只股票后,右边显示成本和收益</div>' : `
+    <p class="sim-now">${esc(o.name)} ${o.code} · 现价 ${planPx(px)} · 股息率 ${o.yld ? pct(o.yld) : '—'} · ${lineN} ${planPx(line)}</p>
+    <div class="sim-kpis">
+      ${kpi('总成本', sn ? money(sc, 0) : '—', sn ? `均价 ${planPx(cost)}` : '—')}
+      ${kpi('止盈收益', gain, s.sold ? `${s.profit > 0 ? '+' : ''}${(rate * 100).toFixed(1)}%` : '—', s.profit > 0)}
+      ${kpi('一年股息', div ? money(div, 0) : '—', div && cost ? pct(o.dps / cost) : '—', div > 0)}
+      ${kpi('现价浮盈', hn ? (pnl > 0 ? '+' : '') + planYen(pnl) : '—', hn ? `成本 ${planPx(ha)}` : '未到价', pnl > 0)}
+      ${kpi('已触发', `${hit.length}/${buys.length}`, planPx(px))}
     </div>
-    <div class="box"><div class="sec-h">分批建仓<small>现价低于这一档才算买到</small></div>
+    ${note ? `<p class="sim-now">${note}</p>` : ''}
+    <div class="box"><div class="sec-h">分批建仓<small>现价到了才算买到</small></div>
       ${buys.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>触发价</th><th>较现价</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${buys.map((x, i) => row(x, i, px > 0 && px <= x.p, px ? ((x.p / px - 1) * 100).toFixed(1) + '%' : '—')).join('')}</tbody></table></div>` : '<div class="empty">还没有买入档</div>'}
     </div>
-    <div class="box"><div class="sec-h">分批止盈<small>按左边填的卖出价,现价到了才算可以卖</small></div>
+    <div class="box"><div class="sec-h">分批止盈<small>现价到了才算卖出</small></div>
       ${sells.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>卖出价</th><th>较成本</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${sells.map((x, i) => row(x, i, px >= x.p, cost ? '+' + ((x.p / cost - 1) * 100).toFixed(1) + '%' : '—')).join('')}</tbody></table></div>` : '<div class="empty">先有建仓成本,才能往上排止盈</div>'}
     </div>`;
 }
@@ -4691,9 +4699,8 @@ function planTick() { if ($('#plSimDlg')?.open) { planRef(); planOut(); } }
 function planOpen() {
   const d = $('#plSimDlg'); if (!d) return;
   d.innerHTML = `<div class="dlg-head"><b>模拟建仓</b><button type="button" class="dlg-x" data-close title="关闭">×</button></div>
-    <p class="dlg-msg">按你填的股数和价位试算。数据只存在这台浏览器,不会写进持仓。</p>
-    <div class="sim-sum" id="simSum"></div>
-    <div class="grid gside"><div class="box" id="simLeft"></div><div id="simOut"></div></div>`;
+    <p class="dlg-msg">左边填档位,右边看结果。数据只在这台浏览器,不写入持仓。</p>
+    <div class="sim-grid"><div class="box" id="simLeft"></div><div id="simOut"></div></div>`;
   const g = planCfg();
   if (g.mode === 'drop' && g.made !== 'drop') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); }
   if (!planRows(g.sells).length) g.sells = planSellGen(g, planCost(planRows(g.rungs)));
