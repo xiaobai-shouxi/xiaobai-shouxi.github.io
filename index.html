@@ -4680,21 +4680,53 @@ function planFields() {
   } finally { planLock--; }
   planRef();
 }
-function planRefocus(fn) {
-  const el = document.activeElement, id = el?.id || '', a = el?.selectionStart, b = el?.selectionEnd;
-  fn();
-  const n = id && document.getElementById(id);
+function planPaint(tag, rows) {
+  const nodes = [...document.querySelectorAll(`#simLeft [data-${tag}]`)];
+  if (nodes.length !== rows.length) return false;
+  nodes.forEach((row, i) => {
+    const p = row.querySelector('[data-rp]'), n = row.querySelector('[data-rn]');
+    if (p && p !== document.activeElement) p.value = rows[i].p ?? '';
+    if (n && n !== document.activeElement) n.value = rows[i].n ?? '';
+  });
+  return true;
+}
+function placeCaret(n, start, end) {
   if (!n) return;
-  n.focus();
-  try { if (a != null && n.setSelectionRange) n.setSelectionRange(a, b); } catch { /* 数字框没有选区 */ }
+  const len = String(n.value ?? '').length;
+  const a = Math.max(0, Math.min(start == null ? len : start, len));
+  const b = Math.max(0, Math.min(end == null ? a : end, len));
+  const type = n.getAttribute('type');
+  planLock++;
+  try {
+    if (type === 'number') n.type = 'text';
+    n.focus();
+    n.setSelectionRange(a, b);
+    if (type === 'number') n.type = 'number';
+  } catch { /* 个别浏览器数字框不支持选区 */ }
+  finally { planLock--; }
+}
+function planRefocus(fn) {
+  const el = document.activeElement, id = el?.id || '';
+  let a = null, b = null;
+  try { a = el?.selectionStart; b = el?.selectionEnd; } catch { /* 数字框读不到选区 */ }
+  fn();
+  placeCaret(id && document.getElementById(id), a, b);
 }
 function planLive(id) {
   const g = planSync();
   let rebuild = false;
-  if (id === 'simSh') { g.rungs = planScale(g.rungs, g.shares); g.sells = planScale(g.sells, g.shares); rebuild = true; }
-  else if (id === 'simDp' || id === 'simDn' || id === 'simFrom') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); rebuild = true; }
-  else if (id === 'simSp' || id === 'simSn' || id === 'simSpx' || id === 'simSf') { g.sells = planSellGen(g, planCost(planRows(g.rungs))); rebuild = true; }
-  else if (document.activeElement?.closest?.('[data-buy]') && document.activeElement.matches?.('[data-rn]')) {
+  if (id === 'simSh') {
+    g.rungs = planScale(g.rungs, g.shares);
+    g.sells = planScale(g.sells, g.shares);
+    rebuild = !planPaint('buy', g.rungs) || !planPaint('sell', g.sells);
+  } else if (id === 'simDp' || id === 'simDn' || id === 'simFrom') {
+    g.made = 'drop';
+    g.rungs = planDrop(g, planStock());
+    rebuild = id === 'simFrom' || !planPaint('buy', g.rungs);
+  } else if (id === 'simSp' || id === 'simSn' || id === 'simSpx' || id === 'simSf') {
+    g.sells = planSellGen(g, planCost(planRows(g.rungs)));
+    rebuild = id === 'simSf' || !planPaint('sell', g.sells);
+  } else if (document.activeElement?.closest?.('[data-buy]') && document.activeElement.matches?.('[data-rn]')) {
     g.shares = g.rungs.reduce((a, x) => a + (x.n || 0), 0);
     const sh = $('#simSh'); if (sh) sh.value = g.shares || 0;
   }
