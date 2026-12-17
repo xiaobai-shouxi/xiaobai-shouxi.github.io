@@ -669,6 +669,9 @@
   .pl-fb { color: #fbbf24; font-weight: 600; margin-right: 6px; }
   .pl-tab.on { color: var(--text); border-color: rgba(251,191,36,.55); background: rgba(251,191,36,.1); }
   .pl-star { display: inline-block; width: 1.2em; margin-right: 3px; color: #fbbf24; font-weight: 800; text-align: center; }
+  button.pl-star { font: inherit; font-size: 15px; line-height: 1; background: none; border: 0; padding: 0; cursor: pointer; vertical-align: -1px; }
+  button.pl-star:hover { color: #fde68a; }
+  button.pl-star.off:hover { color: rgba(255,255,255,.5); }
   .pl-star.off { color: rgba(255,255,255,.16); }
   .pl-star.r { color: #f87171; font-size: .9em; }
   .pl-star.d { color: #94a3b8; font-size: .9em; }
@@ -3574,8 +3577,9 @@ const pcSave = () => {
   }, 300);
 };
 const poolCfg = () => {
-  S.pool = Object.assign({ target: 0, tab: 'g', side: true, open: '', cls: {}, log: [] }, S.pool);
+  S.pool = Object.assign({ target: 0, tab: 'g', side: true, open: '', cls: {}, log: [], fav: [] }, S.pool);
   if (S.pool.sv !== 3) Object.assign(S.pool, { sv: 3, tab: 'g', open: '', cls: {}, log: [] });
+  if (!Array.isArray(S.pool.fav)) S.pool.fav = [];
   return S.pool;
 };
 let poolBusy = false, poolMsg = '', poolT = 0, poolQ = '';
@@ -3589,8 +3593,8 @@ const poolHit = (o, q) => {
 };
 
 const poolKeys = () => POOL_DEF.map(x => x.k);
-/* 收盘价股息率和表格同一口径;不到 3% 不跟踪,股价跌下来会自己回来 */
-const poolKeep = o => !(o.cp > 0 && o.dps != null && o.yldC < 0.03);
+/* 收盘价股息率和表格同一口径。新进要 3%;已在池里的跌破 3% 但还在 2.5% 以上先留着 */
+const poolKeep = o => !(o.cp > 0 && o.dps != null && o.yldC < 0.025);
 /* 周线源按顺序降级,某个源失败一次后本次会话不再请求它;月线只有腾讯有 */
 const KL_SRC = [
   { host: 'web.ifzq.gtimg.cn/appstock', bad: false },
@@ -4347,7 +4351,7 @@ function poolEnter() {
   if (!poolT || Date.now() - poolT > 5 * 6e4) poolRefresh();
 }
 function buildPool() {
-  $('#pool').innerHTML = head('pool', '红利股票池', `高息标的,股息率不到 3% 的不跟踪;死雷剔除,短期瑕疵进困境观察,只在博弈线以下轻仓`, `
+  $('#pool').innerHTML = head('pool', '红利股票池', `高息标的,新进要股息率 ≥3%,已在池里的跌到 2.5% 以下才移出;死雷剔除,短期瑕疵进困境观察,只在博弈线以下轻仓`, `
     <button type="button" class="run sm" data-plsim>模拟建仓</button>
     <input type="text" id="plQ" class="pl-q" placeholder="搜索名称 / 代码 / 行业" autocomplete="off" spellcheck="false" value="${esc(poolQ)}" />
     <span id="plStat"></span>`) + `<div id="plBody"></div><dialog class="xb-dlg wide" id="plCatDlg"></dialog><dialog class="xb-dlg wide" id="plSimDlg"></dialog>`;
@@ -4362,12 +4366,20 @@ function buildPool() {
     if (hit('[data-plchg]')) { p.showLog = !p.showLog; p.log.forEach(x => { x.read = true; }); save(); return renderPool(); }
     if (hit('[data-plcat]')) return $('#plCatDlg').showModal();
     if (hit('[data-plsim]')) return planOpen();
+    const favBtn = hit('[data-fav]');
+    if (favBtn) {
+      const code = favBtn.dataset.fav, i = p.fav.indexOf(code);
+      if (i >= 0) p.fav.splice(i, 1); else p.fav.unshift(code);
+      save(); return renderPool();
+    }
     if (hit('[data-prof]')) { const [mk, code] = hit('[data-prof]').dataset.prof.split(':'); return openProfile(mk, code); }
     const go = hit('[data-plk]');
     if (go) {
       if (go.closest('dialog')) go.closest('dialog').close();
       const k = go.dataset.plk; p.act = '';
-      if (p.tab === 'g' && POOL_FOCUS.includes(k.split(':')[1])) { /* 还在重点关注页里 */ }
+      const code = k.split(':')[1];
+      if (p.tab === 'g' && POOL_FOCUS.includes(code)) { /* 还在重点关注页里 */ }
+      else if (p.tab === 'fav' && p.fav.includes(code)) { /* 还在我的收藏里 */ }
       else if (p.tab !== 'all' && p.tab !== 'hold' && p.tab !== indOf(POOL_BY[k]?.sub)) p.tab = 'all';
       p.open = k; save(); renderPool();
       return $(`#pool tr[data-k="${k}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -4386,11 +4398,11 @@ const poolDot = () => $('.nav .tab[data-tab="pool"]')?.classList.toggle('dot', (
 function renderPool() {
   const body = $('#plBody'); if (!body) return;
   const p = poolCfg(), raw = poolKeys().map(poolCalc), all = raw.filter(poolKeep);
-  const byCode = Object.fromEntries(raw.map(o => [o.code, o])), focus = POOL_FOCUS.map(c => byCode[c]).filter(Boolean);
+  const byCode = Object.fromEntries(raw.map(o => [o.code, o])), focus = POOL_FOCUS.map(c => byCode[c]).filter(Boolean), favList = p.fav.map(c => byCode[c]).filter(Boolean);
   poolTrack(all); poolDot();
   const { day, live } = poolCpDay();
   const inds = [...new Set(POOL_DEF.map(d => indOf(d.sub)))], pend = all.filter(o => !o.cl.c);
-  if (p.tab !== 'all' && p.tab !== 'hold' && p.tab !== 'g' && !inds.includes(p.tab)) p.tab = 'all';
+  if (p.tab !== 'all' && p.tab !== 'hold' && p.tab !== 'g' && p.tab !== 'fav' && !inds.includes(p.tab)) p.tab = 'all';
   const px = v => '¥' + v.toFixed(v < 10 ? 3 : 2);
   const t = poolT ? new Date(poolT) : null;
 
@@ -4419,7 +4431,13 @@ function renderPool() {
 
   /* 表格 */
   const onFocus = !poolQ.replace(/\s+/g, '') && p.tab === 'g';
-  const mark = o => (onFocus || o.cl.c === 'g') ? '<span class="pl-star" title="重点关注">★</span>' : o.cl.c === 'r' ? '<span class="pl-star r" title="有风险">⚠</span>' : o.cl.c === 'k' ? '<span class="pl-star k" title="困境观察">⚠</span>' : o.cl.c === 'd' ? '<span class="pl-star d" title="待验证">◇</span>' : '<span class="pl-star off">☆</span>';
+  const favOn = new Set(p.fav);
+  const mark = o => {
+    const on = favOn.has(o.code);
+    const star = `<button type="button" class="pl-star${on ? '' : ' off'}" data-fav="${o.code}" title="${on ? '移出我的收藏' : '加入我的收藏'}">${on ? '★' : '☆'}</button>`;
+    const badge = o.cl.c === 'r' ? '<span class="pl-star r" title="有风险">⚠</span>' : o.cl.c === 'k' ? '<span class="pl-star k" title="困境观察">⚠</span>' : o.cl.c === 'd' ? '<span class="pl-star d" title="待验证">◇</span>' : '';
+    return star + badge;
+  };
   const discTag = o => {
     const x = o.disc; if (!x) return '';
     const n = daysBetween(TODAY, x.d), md = +x.d.slice(5, 7) + '.' + x.d.slice(8);
@@ -4499,7 +4517,7 @@ function renderPool() {
     const ck = gs.filter(w => w.ok !== true).map(w => li(w.ok, w.t)).join('')
       + (gu.length ? li(null, `${gu.length} 项数据对不上,不能当成排雷已通过`) : gp.length ? li(true, `${gp.length === gs.length ? '排雷全过' : '其余排雷通过'}:${gp.map(w => w.s).filter(Boolean).join('、')}`) : '')
       + o.cl.why.filter(w => !GATE.has(w.key)).map(w => li(w.ok, w.t)).join('');
-    const whyH = o.cl.c === 'g' ? '为什么是 ★ 重点关注' : o.cl.c === 'r' ? '为什么有风险' : o.cl.c === 'k' ? '为什么是困境观察' : o.cl.c === 'd' ? '为什么是待验证' : '为什么还没有自动 ★';
+    const whyH = o.cl.c === 'g' ? '为什么是重点关注' : o.cl.c === 'r' ? '为什么有风险' : o.cl.c === 'k' ? '为什么是困境观察' : o.cl.c === 'd' ? '为什么是待验证' : '为什么还没进重点关注';
     return `<tr class="pl-det"><td colspan="${nc}"><div class="pl-dw">
       <div><h5>${onFocus && o.cl.c !== 'g' ? `自选重点关注 · ${whyH}` : whyH}</h5><ul class="pl-ck">${o.cl.c === 'k' ? li(null, '死雷未触发。下面是短期瑕疵，不拉黑，只在博弈线以下轻仓') : ''}${ck}</ul>
         <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算。盘中用实时价，收盘后用收盘价${o.t === 'cyc' ? ';周期股不进重点关注,景气见顶进困境观察' : ''}</p></div>
@@ -4516,22 +4534,22 @@ function renderPool() {
   const held = new Set(S.holdings.map(hkey)), heldXs = all.filter(o => held.has(o.k));
   if (p.tab === 'hold' && !heldXs.length) p.tab = 'all';
   const rkOf = o => o.cl.c === 'k' && o.cl.shine ? 1 : { g: 0, y: 2, k: 3, d: 4, r: 5 }[o.cl.c];
-  const useFocus = !qn && p.tab === 'g';
-  const inTab = o => qn ? poolHit(o, qn) : p.tab === 'all' || p.tab === 'g' || (p.tab === 'hold' ? held.has(o.k) : indOf(o.sub) === p.tab);
+  const useFocus = !qn && p.tab === 'g', useFav = !qn && p.tab === 'fav';
+  const inTab = o => qn ? poolHit(o, qn) : p.tab === 'all' || p.tab === 'g' || p.tab === 'fav' || (p.tab === 'hold' ? held.has(o.k) : indOf(o.sub) === p.tab);
   const actKey = o => o.cl.c === 'k' ? (o.gamb > 0 && o.q?.price > 0 && o.q.price <= o.gamb ? 'kin' : 'kout') : (o.act?.a || 'wait');
   const ACTF = { buy: '可以买', near: '接近', wait: '等待', no: '暂不考虑', kin: '左侧可轻仓博弈', kout: '未到博弈区' };
-  const base = (useFocus ? focus : all).filter(o => useFocus || (o.cl.c && inTab(o)));
+  const base = (useFocus ? focus : useFav ? favList : all).filter(o => useFocus || useFav || (o.cl.c && inTab(o)));
   const actN = {}; for (const o of base) { const a = actKey(o); actN[a] = (actN[a] || 0) + 1; }
   if (p.act && !actN[p.act]) p.act = '';
   const evHead = `<span class="lg"><select class="pl-af${p.act ? ' on' : ''}" data-plact title="按结论筛选"><option value="">结论 · 全部</option>${Object.keys(ACTF).filter(a => actN[a]).map(a => `<option value="${a}"${p.act === a ? ' selected' : ''}>${ACTF[a]} ${actN[a]}</option>`).join('')}</select></span>`;
   const rows = base.filter(o => !p.act || actKey(o) === p.act).sort((a, b) => {
     if (p.ysort) { const d = (a.yld || 0) - (b.yld || 0); if (d) return d * p.ysort; }
-    return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
+    return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : useFav ? p.fav.indexOf(a.code) - p.fav.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
   });
   const tr = o => `<tr data-k="${o.k}" class="${p.open === o.k ? 'on' : ''}${o.cl.c === 'r' ? ' risk' : ''}${o.cl.c === 'd' ? ' gap' : ''}${o.cl.shine ? ' turn' : ''}">${rowOf(o)}</tr>${p.open === o.k ? detail(o) : ''}`;
   const tbody = rows.map(tr).join('');
-  const stars = xs => xs.filter(o => o.cl.c === 'g').length;
-  const tabBtn = (id, name, xs) => `<button class="pl-tab${p.tab === id && !qn ? ' on' : ''}" data-pltab="${esc(id)}">${esc(name)}<b>${xs.length}</b>${id !== 'g' && stars(xs) ? `<em>★${stars(xs)}</em>` : ''}</button>`;
+  const favN = xs => xs.filter(o => favOn.has(o.code)).length;
+  const tabBtn = (id, name, xs) => `<button class="pl-tab${p.tab === id && !qn ? ' on' : ''}" data-pltab="${esc(id)}">${esc(name)}<b>${xs.length}</b>${id !== 'fav' && favN(xs) ? `<em>★${favN(xs)}</em>` : ''}</button>`;
   const hm = t ? `${pad(t.getHours())}:${pad(t.getMinutes())}` : '';
   const prog = /(\d+)\/(\d+)/.exec(poolMsg || '');
   const status = poolBusy
@@ -4541,23 +4559,23 @@ function renderPool() {
       : `<button class="pl-st ok" data-plrefresh title="点一下重新拉取"><i></i><span>数据已是最新${hm ? ` · ${hm}` : ''}</span><b>↻</b></button>`;
   const stat = $('#plStat'); if (stat) stat.innerHTML = status;
   const sc = POOL_SCAN, lg0 = sc?.log?.[0], nw = lg0 && daysBetween(lg0.d, TODAY) <= 14 ? lg0 : null;
-  const scanTip = !sc ? '' : '<b>名单怎么来的</b>每周扫一遍全 A 股:近 12 个月股息率 ≥3%(一次性特别分红按近三年平均算)、连续分红 ≥5 年(不满 5 年看板只会标只观察)、市值 ≥100 亿、近 3 年扣非净利润都为正、非金融股近 3 年经营现金流盖得住分红。连续两次扫描都达标才加入;股息率跌破 3%、亏损、现金流不够分红或连续两年不分红,连续两次才移出,ST 立即移出。被移出但还持有的继续显示。'
+  const scanTip = !sc ? '' : '<b>名单怎么来的</b>每周扫一遍全 A 股:近 12 个月股息率 ≥3%(一次性特别分红按近三年平均算)、连续分红 ≥5 年(不满 5 年看板只会标只观察)、市值 ≥100 亿、近 3 年扣非净利润都为正、非金融股近 3 年经营现金流盖得住分红。连续两次扫描都达标才加入;已在池里的股息率跌破 2.5%、亏损、现金流不够分红或连续两年不分红,连续两次才移出,跌破 3% 但还在 2.5% 以上的先留着,ST 立即移出。被移出但还持有的继续显示。'
     + (nw ? `<p>${nw.d} 新增:${nw.add.map(x => x[1]).join('、') || '无'};移出:${nw.del.map(x => `${x[1]}(${x[2]})`).join('、') || '无'}</p>` : '')
     + (sc.wait?.length ? `<p>待确认进池 ${sc.wait.length} 只,下次扫描还达标就加入:${sc.wait.slice(0, 15).map(x => x.n).join('、')}${sc.wait.length > 15 ? ' 等' : ''}</p>` : '')
     + (sc.warn?.length ? `<p>待确认移出 ${sc.warn.length} 只,下次扫描还不达标就移出:${sc.warn.slice(0, 15).map(x => `${x.n}(${x.why})`).join('、')}${sc.warn.length > 15 ? ' 等' : ''}</p>` : '');
   const scanLine = !sc ? '' : `<div class="pl-scan">名单 ${sc.day.slice(5)} 全 A 股扫描 · ${sc.stat.market} 只里选出 ${sc.stat.list} 只${nw ? ` · 新增 ${nw.add.length} · 移出 ${nw.del.length}` : ''}${sc.wait?.length ? ` · 待确认进池 ${sc.wait.length}` : ''}${sc.warn?.length ? ` · 待确认移出 ${sc.warn.length}` : ''}<i class="qtip" tabindex="0" data-tip="${esc(scanTip)}">?</i></div>`;
-  const tabs = `${scanLine}<div class="pl-tabs">${tabBtn('all', '全部', all)}${tabBtn('g', '重点关注', focus)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
+  const tabs = `${scanLine}<div class="pl-tabs">${tabBtn('all', '全部', all)}${tabBtn('g', '重点关注', focus)}${tabBtn('fav', '我的收藏', favList)}${heldXs.length ? tabBtn('hold', '持仓股', heldXs) : ''}${inds.map(n => tabBtn(n, n, all.filter(o => indOf(o.sub) === n))).join('')}</div>`;
   const gs = all.filter(o => o.cl.c === 'g');
   const distOf = xs => { const m = {}; for (const o of xs) { const n = indOf(o.sub); m[n] = (m[n] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
   const concLine = (lbl, xs, min) => { if (xs.length < min) return ''; const d = distOf(xs), t = d[0];
     const gm = {}; for (const o of xs) { const g = POOL_GRP[o.q?.name]; if (g) (gm[g] = gm[g] || []).push(o.q.name); }
     const gl = Object.entries(gm).filter(([, ns]) => ns.length >= 2).map(([g, ns]) => `${esc(g)}(${ns.map(esc).join('、')})`);
     return `<div>${lbl} ${xs.length} 只:${d.map(([n, c]) => `${esc(n)} ${c}`).join(' · ')}${t[1] / xs.length > .4 ? ` <b>· ${esc(t[0])}占 ${(t[1] / xs.length * 100).toFixed(0)}%,超过 40%,同时买入注意分散</b>` : ''}${gl.length ? ` <b>· 同一实控人:${gl.join(';')}</b>` : ''}</div>`; };
-  const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('★ 行业分布', gs, 5)}${concLine('可以买', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
+  const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('重点关注行业分布', gs, 5)}${concLine('可以买', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
   const table = `<div class="box">
-      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFocus ? '' : ` ·<span class="pl-star">★</span>${stars(rows)} 只`}</span><small>${useFocus ? '这页是你标出的股票，名字前的 ★ 表示自选重点关注。能不能买仍看右边的结论，不会因为在这页就改成可以买' : '★ 重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。⚠ 困境观察 = 只有短期瑕疵,不看买入线,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐'}</small></div>
+      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'fav' ? '我的收藏' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFav || !favN(rows) ? '' : ` ·<span class="pl-star">★</span>${favN(rows)} 只`}</span><small>${useFav ? '这里是你点亮 ★ 的股票，再点一次就移出。能不能买仍看右边的结论，不会因为收藏就改成可以买' : useFocus ? '这页仍是同花顺高息股分组。点名字前的 ☆ 加入我的收藏。能不能买仍看右边的结论，不会因为在这页就改成可以买' : '重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。点名字前的 ☆ 加入我的收藏。⚠ 困境观察 = 只有短期瑕疵,不看买入线,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐'}</small></div>
       ${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg">') ? ' lg' : ''}">${i === nc - 1 ? evHead : h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
-        : `<div class="empty">${qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
+        : `<div class="empty">${qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
     </div>`;
 
   /* 类别否决项仪表盘 */
@@ -4575,7 +4593,7 @@ function renderPool() {
       ${card('周期 · 利润 vs 股息率', cyc.length, yBad, '利润同比降超 30% 且股息率被动跳升', yTop.length ? `<p class="sm">景气见顶(ROE 在自身历史 70% 分位以上且利润增速放缓)划入困境观察,只在博弈线以下轻仓:</p><div class="pl-nms">${nm(yTop)}</div>` : '<p class="sm">暂无景气见顶迹象(ROE 在自身历史 70% 分位以上且利润增速放缓)</p>')}
     </div>`;
   const rules = `<details class="hint pl-rules"><summary>分类规则</summary>
-      <p>股息率按收盘价算,不到 3% 的不放进股票池,没有跟踪价值;跌下来过了 3% 会自己回来。分三层,每份数据只用一次:<b>排雷</b>回答能不能碰,<b>公司质量</b>回答好到什么程度,<b>估值和买入价</b>回答什么时候买。★ 重点关注 = 死雷和活雷都没有 + 公司质量 ≥65 + 综合位置 ≥60% + 利差分位 ≥20%。排雷、年报、综合位置或利差历史对不上的进 ◇ 待验证,不算一般观察。死雷(ST、亏损、连续两年不分红、近 3 年现金流盖不住分红、消费分红率跳升)仍是有风险,买入线上锁。活雷(银行资产质量变差、派息率超过 100%、分红削减、周期景气见顶、股息率异常偏高)进 ⚠ 困境观察:不显示买入线,博弈线 = 合理价 × (1 − 1.5 × 月度波动),且不高于均线 × (1 − 月度波动)(52 周和 13 周取较低的,下跌通道里 52 周均线跟不上),不低于前 13 周最低收盘价和均线 × (1 − 2 × 月度波动) 中较高的那个;跌破才提示左侧轻仓,建议不超过 1/3 仓。质量分 ≥65 且股息率分位 ≥80% 的额外标成优质错杀。瑕疵变成死雷则提示止损清仓;瑕疵解除回到重点关注后,提示右侧可加仓。</p>
+      <p>股息率按收盘价算。新进要 ≥3%,不到 3% 的不新加进来;已经在池里的,跌破 3% 但还在 2.5% 以上先留着,跌破 2.5% 才进入待确认移出。分三层,每份数据只用一次:<b>排雷</b>回答能不能碰,<b>公司质量</b>回答好到什么程度,<b>估值和买入价</b>回答什么时候买。重点关注 = 死雷和活雷都没有 + 公司质量 ≥65 + 综合位置 ≥60% + 利差分位 ≥20%。名字前的 ★ 是自己的收藏,点亮后进「我的收藏」,跟这个分类无关。排雷、年报、综合位置或利差历史对不上的进 ◇ 待验证,不算一般观察。死雷(ST、亏损、连续两年不分红、近 3 年现金流盖不住分红、消费分红率跳升)仍是有风险,买入线上锁。活雷(银行资产质量变差、派息率超过 100%、分红削减、周期景气见顶、股息率异常偏高)进 ⚠ 困境观察:不显示买入线,博弈线 = 合理价 × (1 − 1.5 × 月度波动),且不高于均线 × (1 − 月度波动)(52 周和 13 周取较低的,下跌通道里 52 周均线跟不上),不低于前 13 周最低收盘价和均线 × (1 − 2 × 月度波动) 中较高的那个;跌破才提示左侧轻仓,建议不超过 1/3 仓。质量分 ≥65 且股息率分位 ≥80% 的额外标成优质错杀。瑕疵变成死雷则提示止损清仓;瑕疵解除回到重点关注后,提示右侧可加仓。</p>
       <p><b>第一层 · 死雷(任一触发 → 有风险)</b>:ST / 退市;市盈率为负,或最新年报扣非净利润为负,或扣非净利润连续两期为负;近 3 年经营现金流 / 分红 < 1(金融股不看);连续两年没分红;消费股分红率跳升到 80% 以上且利润下降。<b>活雷(→ 困境观察,不拉黑)</b>:银行资产质量连续两期变差;派息率超过 100%;分红总额削减超过 10% 且不是利润带动(派息率没降、最新季报利润同比不差于 −15% 的仍不算);周期股景气见顶;股息率在近 5 年 85% 分位以上,同时派息率超过 80% 或利润下滑。稳定类单年现金流不再单独排雷。</p>
       <p><b>第二层 · 公司质量</b>:低于 65 分只进一般观察;能打分但缺了整项时标「置信度低」。<b>第三层 · 估值</b>:不再另算估值温度。重点关注要综合位置 ≥60%,并且股息率−国债利差分位 ≥20%。周期股不进重点关注,景气见顶进困境观察。</p>
       <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者;近 12 个月分红不到 5 年内高点一半的,过去的股息率是按高分红算的,改用估值,但最多取股息率算法的 1.25 倍,防止利润低谷年份把市盈率中位数抬高。分红超过每股收益(派息率 &gt; 100%)的,这份分红不一定保得住,合理价只看估值。周期股的市盈率中位数最多按 18 倍算。买入线不高于收息门槛价 = 分红 ÷ (10 年国债 + 2%),否则会出现低于买入线却因为利差不够不能买的矛盾。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动),且不高于均线 × (1 − 月度波动);均线取 52 周和 13 周里较低的:下跌通道里 52 周均线被一年前的高价拖着,跟不上。也不低于前 13 周最低收盘价和均线 × (1 − 2 × 月度波动) 中较高的那个,免得估值把线压到股价根本碰不到的地方;现价在 52 周均线上方时,这条兜底不再被均线上限压住。<b>分批</b>:不看股息率绝对值,只看这只股票自己的买入线和均线。好公司跌破买入线后分四档,买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动),按 1:1:2:2 份越跌越多买,一天跌穿几档就买几档,不等止跌。困境观察跌破博弈线先试探 1 份,之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,加仓不超过博弈线上方一个月度波动,合计不超过计划仓位 1/3;收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮结束。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>

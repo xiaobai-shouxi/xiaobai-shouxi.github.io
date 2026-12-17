@@ -4,7 +4,8 @@
 进池:近 12 个月股息率 ≥ 3%(特别分红按近三年平均算)、连续分红 ≥ 5 年(页面不满 5 年只会标「只观察」)、
       市值 ≥ 100 亿、近 3 年扣非净利润都为正、
       非金融股近 3 年经营现金流 ≥ 分红,而且要连续两次扫描都达标。
-出池:股息率 < 3%、亏损、现金流不够分红、连续两年没分红,连续两次扫描都不达标才移出;ST 立即移出。
+出池:已在池里的股息率跌破 2.5%(跌破 3% 但还在 2.5% 以上先留着)、亏损、现金流不够分红、连续两年没分红,
+      连续两次扫描都不达标才移出;ST 立即移出。
 只用标准库,本地和 GitHub Actions 都能直接跑:python3 scripts/pool_scan.py [--dry]
 """
 import json
@@ -25,6 +26,7 @@ YEAR = NOW.year
 UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36', 'Referer': 'https://data.eastmoney.com/'}
 
 MIN_YIELD = 0.03
+KEEP_YIELD = 0.025  # 已在池里的缓冲:跌破 3% 但还不低于这条,先留着,不进待确认移出
 MIN_CONS = 5
 MIN_CAP = 100e8
 STREAK = 2
@@ -308,8 +310,8 @@ def main(dry, force, admit):
         if x is None:
             why = ['近年没有现金分红']
         else:
-            if x['yld'] < MIN_YIELD:
-                why.append(f'股息率 {x["yld"] * 100:.2f}% 不到 3%')
+            if x['yld'] < KEEP_YIELD:
+                why.append(f'股息率 {x["yld"] * 100:.2f}% 不到 2.5%')
             if c in fins:
                 why += check(fins[c], x['b'], False)
         if not why:
@@ -329,7 +331,7 @@ def main(dry, force, admit):
     gone = (drop + [g for g in old.get('gone') or [] if g['c'] not in {m['c'] for m in lst}])[:120]
     out = {
         'v': 1, 'day': day, 'at': NOW.isoformat(timespec='seconds'),
-        'rule': {'yield': MIN_YIELD, 'cons': MIN_CONS, 'cap': MIN_CAP, 'streak': STREAK},
+        'rule': {'yield': MIN_YIELD, 'keep': KEEP_YIELD, 'cons': MIN_CONS, 'cap': MIN_CAP, 'streak': STREAK},
         'stat': {'market': len(mk), 'payers': len(base), 'pre': len(pre), 'list': len(lst)},
         'list': sorted(lst, key=lambda m: (T_ORDER.index(m['t']) if m['t'] in T_ORDER else 9, m['sub'], m['c'])),
         'wait': sorted(wait, key=lambda w: -w['yld']),
