@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="小白收息" />
 <title>小白收息 · 股息分红追踪器</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%23161d44'/%3E%3Cpath d='M9 22 10.5 8 19 15Z M39 22 37.5 8 29 15Z' fill='%23fff'/%3E%3Cpath d='M11.2 18.5 12 11.5 16.4 15Z M36.8 18.5 36 11.5 31.6 15Z' fill='%23ff9bb5'/%3E%3Cellipse cx='24' cy='27' rx='16' ry='13.5' fill='%23fff'/%3E%3Cpath d='M14.5 27q2.8-3.4 5.6 0M27.9 27q2.8-3.4 5.6 0' stroke='%231b1b22' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3Cellipse cx='13' cy='31.5' rx='2.8' ry='1.6' fill='%23ff8fb1' opacity='.6'/%3E%3Cellipse cx='35' cy='31.5' rx='2.8' ry='1.6' fill='%23ff8fb1' opacity='.6'/%3E%3Cpath d='M22.6 30.4h2.8L24 32Z' fill='%23ff7a9a'/%3E%3Cpath d='M10 39q14 6 28 0v3q-14 5.5-28 0Z' fill='%23ef4444'/%3E%3Ccircle cx='24' cy='43' r='3' fill='%23facc15'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="assets/entry-plan.css?v=20261228b">
 <style>
   :root {
     --glass-bg:
@@ -1475,6 +1476,8 @@
   <button class="run" id="arrOk" style="--btn-bg:linear-gradient(135deg,#facc15,#f59e0b);--btn-text:#3b2800;--btn-rgb:250,204,21">收下了</button>
 </dialog>
 
+<script src="assets/entry-plan.js?v=20261228b"></script>
+<script src="assets/entry-ui.js?v=20261228b"></script>
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
@@ -1830,7 +1833,7 @@ function groupRows(rows, byAcc) {
   });
 }
 /* 持仓加减仓提醒。减仓信号回测(换成当月「可以买」持有一年,按股票平均多赚):利差 <1% 约 10pp、综合位置高位约 13pp、
-   比合理价高 43%+ 约 15pp;排雷只作复核,换股没有显著好处(1pp ±4pp);无信号时换不换几乎一样 */
+   比估值参考价高 43%+ 约 15pp;排雷只作复核,换股没有显著好处(1pp ±4pp);无信号时换不换几乎一样 */
 const y10Now = () => { const y = PC?.mac?.y10; return y?.length ? y[y.length - 1][1] / 100 : Y10_FB; };
 const holdTgt = k => S.tgt?.[k] ?? .01;
 /* 止盈 / 接回参数来自回测(104 只 × 2015–2023 每半年起点,各持有 3 年,对照一直持有、分红照收):
@@ -1884,9 +1887,9 @@ function holdAdvice(groups) {
       const qty = Math.floor(x.px * x.q / p / (x.mk === 'A' || x.mk === 'F' ? 100 : 1)) * (x.mk === 'A' || x.mk === 'F' ? 100 : 1);
       const base = { g: g || { name, gk, k, h: x }, k, o, sold: x };
       const why = [`${x.date} 以 ¥${x.px.toFixed(2)} 卖出 ${fmt(x.q, 0)} 股,接回价 ¥${bb.toFixed(2)}(卖出价 −12%)`];
-      if (p <= bb || (o && o.pct >= .6)) out.push({ ...base, kind: 'back', t: `可以接回 · 约 ${fmt(qty, 0)} 股(用卖出的钱买回)`, why: [...why, p <= bb ? `现价 ${p.toFixed(2)} 已到接回价` : `综合位置回到${POOL_LV[o.lv][1]}`], d: '回测里 78%–82% 的止盈能在更低价格接回,接回后股数比卖出前多' });
-      else if (days >= TP.wait) out.push({ ...base, kind: 'back', t: '满一年没跌回 · 可按现价接回,或换池里「可以买」的', why: [...why, `现价 ${p.toFixed(2)},比卖出价${p >= x.px ? '高' : '低'} ${Math.abs((p / x.px - 1) * 100).toFixed(1)}%`], d: '回测里满一年没跌回的按现价接回,算进了收益' });
-      else out.push({ ...base, kind: 'pend', t: `待接回 ${fmt(x.q, 0)} 股 · 还差 ${((1 - bb / p) * 100).toFixed(1)}%`, why, d: '' });
+      const ep = o ? entryStatus(o, x.acc) : null;
+      if (ep?.ready && qty > 0) out.push({ ...base, kind: 'back', t: `按原计划复核接回 · 最多 ${fmt(Math.min(qty, ep.next.quantity), 0)} 股`, why: [...why, `本轮剩余可用额度 ${money(ep.remaining)}`], d: '接回也受同一风险、档位和预算约束，不能因到期或卖出过就恢复额度。' });
+      else out.push({ ...base, kind: 'pend', t: '接回待复核 · 不因到期自动买回', why: [...why, ep?.reasons?.[0] || ep?.conditionText || '尚未建立可用建仓计划'], d: '先核对原投资依据与计划剩余额度。' });
     }
   };
   for (const g of groups) {
@@ -1895,11 +1898,18 @@ function holdAdvice(groups) {
     const o = poolOf(k);
     if (!o && !['A', 'F'].includes(g.h.mk)) continue;
     const base = { g, k, tgt, o };
+    if (o) {
+      const ep = entryStatus(o, g.h.acc);
+      if (['r', 'd', 'k'].includes(o.cl?.c) || (ep.saved && ep.reasons.length)) {
+        out.push({ ...base, kind: 'risk', t: '暂停新增投入 · 先复核', why: ep.reasons.length ? ep.reasons : [o.cl.tag], d: '风险与数据检查优先。此提示不代表自动清仓，也不根据跌价加仓。' });
+        continue;
+      }
+    }
     const nb = out.length; backs(g.gk, k, g.name, o, g);
     if (out.length > nb && out.slice(nb).some(x => x.kind === 'back')) continue;
     /* 止盈:浮盈够 + 位置偏高才进观察,趋势转弱才动手 */
     const gain = g.cost > 0 ? g.price / g.cost - 1 : 0, hi = o ? o.pct <= TP.pos : true, tr = holdTrend(k);
-    if (gain >= TP.g && hi && tr) {
+    if (S.settings.shortTermAdvice === true && gain >= TP.g && hi && tr) {
       const hot = tr.r3 != null && tr.r3 >= TP.hot && o && o.pct < .2;
       const pos = o ? `综合位置${POOL_LV[o.lv][1]}` : '不在股票池,只按趋势判断';
       if (tr.dd >= TP.dd || hot) {
@@ -1917,15 +1927,21 @@ function holdAdvice(groups) {
     const yld = o ? o.yld : g.yMv, spr = yld - (o?.y10 ?? y10), cut = [];
     if (yld > 0 && spr < tgt) cut.push(`股息率 ${pct(yld)} − 国债 ${pct(o?.y10 ?? y10)} = ${pct(spr)},低于目标 ${pct(tgt)}`);
     if (o && o.pct < .2) cut.push(`综合位置${POOL_LV[o.lv][1]}(${fp(o.pct)})`);
-    if (o?.far) cut.push(`比合理价 ${o.F.toFixed(2)} 高 ${((o.q.price / o.F - 1) * 100).toFixed(0)}%`);
+    if (o?.far) cut.push(`比估值参考价 ${o.F.toFixed(2)} 高 ${((o.q.price / o.F - 1) * 100).toFixed(0)}%`);
     if (cut.length) { const f = cut.length >= 2 ? .5 : 1 / 3, q = lot(g, f), tx = q && sellTax(g, q);
-      out.push({ ...base, kind: 'cut', t: `建议减仓${q ? ` · 约 ${fmt(q, 0)} 股(${cut.length >= 2 ? '一半' : '三分之一'})` : ''}`, why: [...cut, ...(tx ? [`现在卖要补扣分红税约 ¥${fmt(tx.tax, 0)},${tx.free} 后免`] : [])], d: '回测:出现这类信号时继续持有一年平均约 4%–6%,换成当时「可以买」的股票约 13%–15%;两个以上信号同时出现时差距更大。只减一部分,换到便宜的红利股上' }); continue; }
+      out.push({ ...base, kind: 'cut', t: '估值或收息条件变化 · 复核持仓', why: [...cut, ...(tx ? [`现在卖要补扣分红税约 ¥${fmt(tx.tax, 0)},${tx.free} 后免`] : [])], d: '先复核经营与估值假设，不按历史位置自动卖出固定比例；收益差异需独立回测后再使用。' }); continue; }
     if (o?.cl.c === 'r') { out.push({ ...base, kind: 'risk', t: '复核 · ' + o.cl.tag, why: [o.cl.tag], d: '排雷触发说明分红可能不可持续。回测这类换股没有显著好处,所以不直接建议卖,先看分红原因' }); continue; }
-    if (o?.act?.a === 'buy') { const cyc = o.t === 'cyc', q = lot(g, cyc ? 1 / 6 : 1 / 3), p = o.q.price;
-      const avg = q ? (g.cost * g.shares + p * q) / (g.shares + q) : g.cost, w = totMv ? (g.mv + p * q * fx(MK[g.h.mk].cur)) / (totMv + p * q * fx(MK[g.h.mk].cur)) : 0;
-      out.push({ ...base, kind: 'add', t: `${o.sig.k === 'buy2' ? '跌破第二笔 · 可加仓' : '低于买入线 · 可加仓'}${q ? ` · 约 ${fmt(q, 0)} 股` : ''}`,
-        why: [`现价 ${p.toFixed(2)},买入线 ${o.b1.toFixed(2)},第二笔 ${o.b2.toFixed(2)}`, `现价比你的成本${p >= g.cost ? '高' : '低'} ${Math.abs((p / g.cost - 1) * 100).toFixed(1)}%${q ? `,加完均价 ${avg.toFixed(2)}` : ''}`, ...(q && w > .3 ? [`加完占总市值 ${(w * 100).toFixed(0)}%,单只偏重`] : [])],
-        d: `按现有持股的${cyc ? '六分之一(周期股减半)' : '三分之一'}估算,分批加` }); continue; }
+    if (o) {
+      const ep = entryStatus(o, g.h.acc);
+      if (ep.ready) {
+        out.push({ ...base, kind: 'add', t: `按计划复核 · 本档最多 ${fmt(ep.next.quantity, 0)} 股`,
+          why: [`本档含费用预留约 ${money(ep.next.estimated)}`, `计划剩余可用额度 ${money(ep.remaining)}`],
+          d: '数量来自本账户已保存计划，不按现有持股机械追加；成交后须登记计划进度并核对持仓。' }); continue;
+      }
+      if (!ep.saved && ['buy', 'probe'].includes(o.baseAct?.a)) {
+        out.push({ ...base, kind: 'near', t: '达到参考区 · 先设置单只预算', why: ['尚未保存该账户建仓计划，不推算加仓股数'], d: '在股票池详情打开建仓计划。' }); continue;
+      }
+    }
     if (o?.act?.a === 'near' && o.gap > 0) out.push({ ...base, kind: 'near', t: `接近加仓线 · 还差 ${(o.gap * 100).toFixed(1)}%`, why: [`跌到 ${o.b1.toFixed(2)} 附近可加`], d: '' });
   }
   for (const x of S.sold || []) { const gk = x.acc + '|' + hkey(x); if (seen.has(gk) || (S.acc !== 'all' && x.acc !== S.acc)) continue; seen.add(gk); backs(gk, hkey(x), x.name, poolOf(hkey(x)), null); }
@@ -2797,7 +2813,7 @@ function renderHoldings(s) {
   const taxTxt = h => { if (h.mk !== 'A' || !h.buy) return ''; const d = daysBetween(h.buy, TODAY);
     return d > 365 ? ' · 红利税免' : ` · 红利税 ${d > 30 ? 10 : 20}%,${366 - d} 天后免`; };
   const pnlTd = r => `<td data-l="盈亏" class="${r.pnl >= 0 ? 'up' : 'down'}">${r.pnl >= 0 ? '+' : ''}${fmt(r.pnl, 0)}<span class="sm">${r.cv ? (r.pnl / r.cv * 100).toFixed(2) + '%' : ''}</span></td>`;
-  $('#hTable').innerHTML = `<table><thead><tr><th>名称</th><th>持股</th><th>现价 / 成本</th><th>市值</th><th>盈亏</th><th>每股分红<i class="qtip" tabindex="0" data-tip="<b>静态口径</b>最近一个已公布年报分红的会计年度,全年每股分红合计(中期 + 年度),下面小字是哪一年度。<p>不用「近 12 个月」:派息日每年会前后挪几周,近 12 个月里有时会落进 3 次、有时只有 1 次,数字忽高忽低。回测里静态口径和未来一年实际拿到的分红最接近。港美股和 ETF 没有报告期,按近 12 个月除息合计。</p>">?</i></th><th>股息率<i class="qtip" tabindex="0" data-tip="<b>上面大字 · 按现价</b>年度每股分红 ÷ 现在的股价,等于现在买入能拿到的收益率。判断该拿、该加还是该减看这个,持仓提醒也用它。<b>下面小字 · 按成本</b>同样的分红 ÷ 你的买入均价,等于你投进去的钱实际拿到的收益率,只用来回看当初买得好不好;成本已经花出去了,不该影响卖不卖。<p>刚建仓时两者差不多,持有越久、分红涨得越多,按成本的越高。</p>">?</i></th><th>预计年息</th><th></th></tr></thead><tbody>
+  $('#hTable').innerHTML = `<table><thead><tr><th>名称</th><th>持股</th><th>现价 / 成本</th><th>市值</th><th>盈亏</th><th>每股分红<i class="qtip" tabindex="0" data-tip="<b>静态口径</b>最近一个已公布年报分红的会计年度,全年每股分红合计(中期 + 年度),下面小字是哪一年度。<p>不用「近 12 个月」:派息日每年会前后挪几周,近 12 个月里有时会落进 3 次、有时只有 1 次,数字忽高忽低。回测里静态口径和未来一年实际拿到的分红最接近。港美股和 ETF 没有报告期,按近 12 个月除息合计。</p>">?</i></th><th>股息率<i class="qtip" tabindex="0" data-tip="<b>上面大字 · 按现价</b>年度每股分红 ÷ 现在的股价,是按已知分红测算的参考收益率，未来派息变化会影响实际收益。判断该拿、该加还是该减看这个,持仓提醒也用它。<b>下面小字 · 按成本</b>同样的分红 ÷ 你的买入均价,等于你投进去的钱实际拿到的收益率,只用来回看当初买得好不好;成本已经花出去了,不该影响卖不卖。<p>刚建仓时两者差不多,持有越久、分红涨得越多,按成本的越高。</p>">?</i></th><th>预计年息</th><th></th></tr></thead><tbody>
     ${rows.map(r => {
       const cs = CUR_SIGN[MK[r.h.mk].cur], chg = r.q.chg, n = r.lots.length, open = n > 1 && hLotsOpen.has(r.gk);
       const tr = holdTrend(r.k);
@@ -3543,7 +3559,7 @@ function clearDemo() {
   goAdd('one');
 }
 
-/* ---------- 红利股票池:死雷 / 活雷 / 公司质量 / 综合位置 + 利差分位 ---------- */
+/* ---------- 红利股票池:死雷 / 活雷 / 财务质量 / 综合位置 + 利差分位 ---------- */
 /* 名单按季度根据分红数据更新;分组只决定「红利类型」,最终进哪一档由 poolClassify 算 */
 const PT = { fin: '金融', stable: '稳定', cons: '消费', cyc: '周期', oth: '其他' };
 const POOL_RAW = {
@@ -3875,7 +3891,7 @@ function poolTier(o) {
   if (!(C >= .6) || !(P >= .2)) return 'y';
   return 'g';
 }
-/* 困境股博弈价:合理价再往下 1.5 个月度波动,深度超跌才允许左侧轻仓 */
+/* 困境股博弈价:估值参考价再往下 1.5 个月度波动,深度超跌才允许左侧轻仓 */
 function gambPrice(F, sm) {
   if (!(F > 0) || !(sm > 0)) return null;
   const p = F * (1 - 1.5 * sm);
@@ -4059,7 +4075,7 @@ function poolCalc(k) {
       o.trend = q.price >= o.ma52 ? 'up' : ma13 < ma13p && q.price <= low13 * 1.03 ? 'fall' : 'weak';
     }
   }
-  /* 合理价只取股息率中位数和估值中位数里更低的一条,不再用绝对锚抬价,也不再做估值中枢漂移 */
+  /* 估值参考价只取股息率中位数和估值中位数里更低的一条,不再用绝对锚抬价,也不再做估值中枢漂移 */
   const ty = o.y70;
   if (ty && o.dps > 0 && o.y50) {
     o.ty = ty;
@@ -4104,7 +4120,7 @@ function poolCalc(k) {
     o.gap = q.price / o.b1 - 1;
     o.far = q.price / o.F - 1 >= .3;
   }
-  /* 博弈线还要比 52 周均线低一个月度波动:合理价锚在 5 年前的估值时代,长期在线下就不算超跌 */
+  /* 博弈线还要比 52 周均线低一个月度波动:估值参考价锚在 5 年前的估值时代,长期在线下就不算超跌 */
   o.gamb0 = gambPrice(o.F, o.sm);
   /* 下跌通道里 52 周均线跟不上,13 周均线更低就用它;只看现价站没站上 13 周均线的话,反弹几天博弈线就会跳回高处。
      也不能低到股价碰不到:不低于前 13 周最低收盘价和均线下方两个月波动里较高的那个,
@@ -4161,12 +4177,16 @@ function poolCalc(k) {
   o.cl = poolClassify(o);
   o.amp = dayAmp(PC.day?.[k]?.d);
   o.tr = poolTranche(o, PC.day?.[k]?.d);
-  o.act = poolAct(o);
-  o.grid = gridOn(o);
+  o.baseAct = poolAct(o);
+  o.act = o.baseAct;
+  o.grid = false;
   o.pullback = poolPullback(PC.day?.[k]?.swing || PC.day?.[k]?.d, list.filter(e => e.ex).map(e => ({ ex: e.ex, ps: (e.ps || 0) * fx(e.cur) / fx(cur), sg: sgOf(e.plan) })), ymdIn(Date.now(), 'Asia/Shanghai'), hmIn(Date.now(), 'Asia/Shanghai') < '15:05');
+  o.evidence = { report: fin?.qs?.[0]?.d || '', earnings: fin?.eps, annual: fin?.y || '', quoteFetched: q.t };
+  o.entry = entryStatus(o);
+  o.act = entryAction(o, o.baseAct);
   return o;
 }
-/* 公司质量分:盈利能力 25 / 稳定性 20 / 财务安全 20 / 现金含金量 15 / 分红质量 20,看近 5 年年报,越近的年份权重越大(35/25/18/12/10),
+/* 财务质量分:盈利能力 25 / 稳定性 20 / 财务安全 20 / 现金含金量 15 / 分红质量 20,看近 5 年年报,越近的年份权重越大(35/25/18/12/10),
    再用最新一期报告(季报)的利润同比看近况;按红利类型用不同阈值,两端之间线性给分;某项不适用就按其余几项的满分折算到 100 */
 const Q_W = [.10, .12, .18, .25, .35];
 /* 业务事实只用于摘要,不参与评分和买卖判定。人工核实的原因绑定报告期;
@@ -4249,7 +4269,7 @@ function poolQuality(o, fin, dg5, pr) {
 }
 const qGrade = s => s >= 80 ? ['qa', '优秀'] : s >= 65 ? ['qb', '良好'] : s >= 50 ? ['qc', '一般'] : ['qd', '偏弱'];
 const tightWhy = o => [o.sgH && `原买入线高于近一年最高周收盘价 ${px(o.hi52)}(前复权),长线估值锚与近期价格脱节`, o.sgS && '现价比买入线低一个半月度波动以上,四档会一次跌穿', o.sgD && '还在下跌通道(13 周均线低于 52 周,现价在 13 周均线下方)', o.sgP && `最新${o.sgP.nm || '季报'}利润同比 ${o.sgP.npy.toFixed(1)}%`].filter(Boolean).join(';') || '还在创近期新低';
-/* 什么时候可以持有:先看风险和公司质量,再按离买入价的距离和这只股票自己的月度波动估一个大概时间(概率,不是预测) */
+/* 什么时候可以持有:先看风险和财务质量,再按离买入价的距离和这只股票自己的月度波动估一个大概时间(概率,不是预测) */
 function poolAct(o) {
   const A = (a, t, d = '') => ({ a, t, d }), d = o.sig.t;
   if (!o.cl?.c) return A('wait', '数据加载中');
@@ -4268,28 +4288,28 @@ function poolAct(o) {
     return A('distress', why, `博弈价还算不出。${CAP}`);
   }
   if (o.sig.k === 'load') return A('wait', '数据加载中');
-  if (o.qual && o.qual.s < 50) return A('wait', '公司质量偏弱 · 不适合长期收息');
+  if (o.qual && o.qual.s < 50) return A('wait', '财务质量偏弱 · 不适合长期收息');
   if (o.sig.k === 'low') return A('wait', o.y10 != null ? `利差 ${pct(o.yld - o.y10, 1)} 不到 2% · 股债利差不足` : `股息率 ${pct(o.yld, 1)} 不到 4% · 收息性价比低`, o.y10 != null && o.dps > 0 ? `股息率 ${pct(o.yld, 1)} − 10 年国债 ${pct(o.y10)};股价 ≤ ${(o.dps / (o.y10 + .02)).toFixed(2)} 时利差才到 2%` : '');
   if (o.sig.k === 'short') return A('wait', '历史不足 · 规律还不可靠', d);
   /* 周期股按价格位置放行:回测综合位置 ≥60% 持有一年约 16%–20%,40%–60% 约 10%(其中景气见顶的 −1%),<40% 约 9% */
-  const cyc = o.t === 'cyc', cycD = cyc ? `周期位置:${o.cycTxt}。回测周期股综合位置在 60% 以上持有一年约 16%–20%,和非周期股相当,但下一年分红被削减的约三成(非周期约一成半),所以只在偏低以下考虑,仓位建议减半` : '';
+  const cyc = o.t === 'cyc', cycD = cyc ? `周期位置:${o.cycTxt}。盈利和分红可能波动；现有计划将可用投入限制在总预算的一半，不据此承诺收益。` : '';
   if (cyc && !(o.pct >= .6)) return A('wait', o.cycTop ? '周期股 · 景气可能见顶' : `周期股 · 综合位置${POOL_LV[o.lv][1]},偏低以下才考虑`, cycD);
   if (o.sig.k === 'hot') return A('wait', '近 4 周涨太快 · 等回踩', d);
   const g = o.gap, sm = o.sm || .06;
   if (o.far) {
     const prem = ((o.q.price / o.F - 1) * 100).toFixed(0);
-    return A('wait', `现价比合理价贵 ${prem}%，短期难回落`, `合理价 ${o.F.toFixed(2)}`);
+    return A('wait', `现价比估值参考价贵 ${prem}%，估值溢价较大`, `估值参考价 ${o.F.toFixed(2)}`);
   }
-  if (g > 0) return A(g <= .05 && o.lv < 3 ? 'near' : 'wait', `差 ${(g * 100).toFixed(1)}% · ${g <= sm ? '1 个月内可能到' : g <= sm * 2 ? '约 1–3 个月' : '要等明显回调'}`, d);
+  if (g > 0) return A(g <= .05 && o.lv < 3 ? 'near' : 'wait', `差 ${(g * 100).toFixed(1)}% · ${g <= sm ? '差距在一个月度历史波动以内，不预测到达时间' : '等待价格条件，不预测到达时间'}`, d);
   if (o.sig.k === 'high') return A('wait', `综合位置${POOL_LV[o.lv][1]} · 等回落`, d);
   if (o.sig.k === 'fall' && !(o.qual?.s >= 65)) return A('near', '低于买入线 · 等止跌', d);
-  if (o.qual && o.qual.s < 65) return A('wait', '低于买入线 · 公司质量一般,只观察');
+  if (o.qual && o.qual.s < 65) return A('wait', '低于买入线 · 财务质量一般,只观察');
   if (o.conf) {
     const s = o.tr?.kind === 'c' ? o.tr.st : null, added = !!s?.[1].done;
     const t = !s ? '先试探 1 份,收盘站回 5 日线再加' : s[2].done ? '三笔都已触发,已买满' : s[2].now ? '今天收盘站回 10 日线,可加最后 3 份' : s[1].now ? '今天收盘站回 5 日线,可加 2 份' : o.tr.below5 ? '还在 5 日线下方,超跌中,先只拿试探仓' : s[1].done ? `已加过第二笔,等收盘站回 10 日线${o.tr.ma10 ? ` ${o.tr.ma10.toFixed(2)}` : ''}` : '已站上 5 日线,收盘确认后加 2 份';
     return A(added ? 'buy' : 'probe', `${s?.[2].done ? '三笔已买满 · 拿着' : added ? '站回均线 · 可加仓' : '低于买入线 · 先试探 1 份'}${cyc ? ' · 周期股仓位减半' : ''}`, `${tightWhy(o)}。不按四档一次买满:${t}。合计 6 份 = 计划仓位${cyc ? `;${cycD}` : ''}`);
   }
-  const fallD = o.sig.k === 'fall' ? '还在下跌,但公司质量过关:按分批档位越跌越多买,不等止跌' : d;
+  const fallD = o.sig.k === 'fall' ? '还在下跌,但财务质量过关:按分批档位越跌越多买,不等止跌' : d;
   return A('buy', `${o.sig.k === 'buy2' ? '跌破第二笔 · 可加仓' : o.sig.k === 'fall' ? '低于买入线 · 越跌越买' : '低于买入线 · 可分批建仓'}${cyc ? ' · 周期股仓位减半' : ''}`, cyc ? `${fallD};${cycD}` : fallD);
 }
 
@@ -4316,7 +4336,7 @@ function prBack(o, ys, qs) {
   return bad.length ? { ok: false, t: `${txt};${bad.map(c => c[2]).join('、')},等盈利把分红覆盖回来` } : { ok: true, t: txt };
 }
 
-/* ---------- 分类引擎:死雷 → 活雷(困境观察) → 公司质量 → 估值 / 利差 ---------- */
+/* ---------- 分类引擎:死雷 → 活雷(困境观察) → 财务质量 → 估值 / 利差 ---------- */
 const RISK = { st: 'ST / 退市', loss: '亏损', cash: '现金流恶化', div: '分红异常', cyc: '周期透支' };
 const pp1 = v => (v * 100).toFixed(1) + '%';
 function poolClassify(o) {
@@ -4370,7 +4390,7 @@ function poolClassify(o) {
   if (dc?.v < -.1) {
     const why0 = `${dc.y} 财年分红总额比 ${dc.y - 1} 财年少约 ${(-dc.v * 100).toFixed(0)}%(已扣除增发、送转摊薄)`;
     const prT = dc.p0 != null && dc.p1 != null ? `派息率 ${fp(dc.p1)} → ${fp(dc.p0)}` : '派息率算不出来', nqT = dc.nq != null ? `${dc.nqN || '最新季报'}利润同比 ${dc.nq >= 0 ? '+' : ''}${dc.nq.toFixed(1)}%` : '没有最新季报';
-    if (dc.soft) add(null, `${why0};但${prT},是利润下滑带动的,不是少分;${nqT},利润没再大跌。回测这类下一年再削减约 6%,不算排雷`, 'dg');
+    if (dc.soft) add(null, `${why0};但${prT},是利润下滑带动的,不是少分;${nqT},利润没再大跌。不能单凭此项推断持续削减，仍需复核盈利和分红依据`, 'dg');
     else { add(false, `${why0};${prT},${nqT}${dc.p0 == null || dc.p1 == null ? ',无法判断原因' : dc.p0 - dc.p1 < -.05 ? ',派息率下降说明是主动少分' : dc.nq == null ? ',看不到最新利润' : ',利润还在明显下滑'}。短期瑕疵,等下一次分红企稳,不因此拉黑`, 'dg'); live.push(['dg', '分红刚削减，等下一次分红企稳']); }
   }
   /* 类别否决项 */
@@ -4408,9 +4428,9 @@ function poolClassify(o) {
   else if (o.hiY) { add(false, `股息率处在近 5 年 ${fp(o.yp)} 分位的高位,同时派息率偏高或利润下滑,可能是股价下跌推高的`, 'hiY'); live.push(['hiY', '高股息可能是跌出来的，等分红和利润稳住']); }
   if (o.cycTop) live.push(['cyc', '景气可能见顶，等利润增速重新起来']);
   if (hard.length) return { c: 'r', why, hard, live, risk: hard[0][0], tag: hard.map(x => x[1]).join(' · ') };
-  /* 第二层 · 公司质量:65 分以上才进重点关注。数据没齐进待验证,不进一般观察 */
+  /* 第二层 · 财务质量:65 分以上才进重点关注。数据没齐进待验证,不进一般观察 */
   const Q = o.qual?.s;
-  add(Q == null ? null : Q >= 65, Q == null ? '公司质量:年报不足 3 年,算不出来' : `公司质量 ${Q.toFixed(0)} 分 · ${qGrade(Q)[1]}${o.qual.low ? ' · 置信度低' : ''}(65 分以上才进重点关注)`, 'qual');
+  add(Q == null ? null : Q >= 65, Q == null ? '财务质量:年报不足 3 年,算不出来' : `财务质量 ${Q.toFixed(0)} 分 · ${qGrade(Q)[1]}${o.qual.low ? ' · 置信度低' : ''}(65 分以上才进重点关注)`, 'qual');
   /* 第三层 · 估值只看综合位置和利差分位,不再另算估值温度 */
   const pos = o.pct, P = o.sprP;
   add(pos == null ? null : pos >= .6, pos == null ? '综合位置:历史不够,判断不了贵不贵' : `综合位置 ${fp(pos)}${pos >= .6 ? ',到了便宜区' : ',还没到 60%,先观察'}`, 'pos');
@@ -4430,7 +4450,7 @@ function poolClassify(o) {
     return { c: 'd', why, tag: `待验证 · ${bits.join(' · ') || '数据不足'}` };
   }
   if (o.t === 'cyc') { add(o.cycTop ? false : null, `周期位置:${o.cycTxt}${o.cycTop ? ',景气可能见顶' : ''}。周期股分红波动大,不进重点关注;综合位置到偏低以下才会给可以买`, 'cyc'); return { c: 'y', why, tag: o.cycTop ? '周期股 · 景气可能见顶' : '周期股 · 位置偏低才考虑' }; }
-  if (Q < 65) return { c: 'y', why, tag: `公司质量${qGrade(Q)[1]}${o.qual?.low ? ' · 置信度低' : ''}` };
+  if (Q < 65) return { c: 'y', why, tag: `财务质量${qGrade(Q)[1]}${o.qual?.low ? ' · 置信度低' : ''}` };
   if (pos < .6) return { c: 'y', why, tag: `综合位置 ${fp(pos)} · 等更便宜` };
   if (P < .2) return { c: 'y', why, tag: `利差分位 ${fp(P)} 偏低` };
   return { c: 'g', why, tag: `质量${qGrade(Q)[1]} · 综合位置 ${fp(pos)}` };
@@ -4454,7 +4474,7 @@ function poolTrack(all) {
       const t = o.cl.tag, nm = o.name;
       const msg = c === 'r' && old.c === 'k' ? `${nm} 已从困境观察降为有风险:${t}。瑕疵变成死雷，止损清仓。`
         : c === 'r' ? `${nm} 已从${CL[old.c][0]}降级至有风险:${t}${o.cl.risk === 'cyc' ? ',当前高股息可能不可持续' : ''}。`
-        : c === 'k' ? `${nm} 改为困境观察:${t}。不拉黑，只在博弈线以下轻仓。`
+        : c === 'k' ? `${nm} 改为困境观察:${t}。不拉黑，风险解除前只观察参考线，不自动建议新增投入。`
         : c === 'd' ? `${nm} 已从${CL[old.c][0]}改为待验证:${t}。缺数据,不能当成排雷已经通过。`
         : old.c === 'k' && c === 'g' ? `${nm} 瑕疵解除，从困境观察回到重点关注:${t}。右侧可加仓至标准仓位。`
         : old.c === 'k' ? `${nm} 从困境观察进入${CL[c][0]}:${t}。`
@@ -4474,8 +4494,8 @@ function poolEnter() {
   if (!poolT || Date.now() - poolT > 5 * 6e4) poolRefresh();
 }
 function buildPool() {
-  $('#pool').innerHTML = head('pool', '红利股票池', `高息标的,新进要股息率 ≥3%,已在池里的跌到 2.5% 以下才移出;死雷剔除,短期瑕疵进困境观察,只在博弈线以下轻仓`, `
-    <button type="button" class="run sm" data-plsim>模拟建仓</button>
+  $('#pool').innerHTML = head('pool', '红利股票池', `高息标的,新进要股息率 ≥3%,已在池里的跌到 2.5% 以下才移出;死雷剔除,短期瑕疵进困境观察,风险解除前只观察参考线，不自动建议新增投入`, `
+    <button type="button" class="run sm" data-plsim>建仓计划</button>
     <input type="text" id="plQ" class="pl-q" placeholder="搜索名称 / 代码 / 行业" autocomplete="off" spellcheck="false" value="${esc(poolQ)}" />
     <span id="plStat"></span>`) + `<div id="plBody"></div><dialog class="xb-dlg wide" id="plCatDlg"></dialog><dialog class="xb-dlg wide" id="plSimDlg"></dialog>`;
   $('#plQ').oninput = e => { poolQ = e.target.value; renderPool(); };
@@ -4490,6 +4510,8 @@ function buildPool() {
     if (hit('[data-plchg]')) { p.showLog = !p.showLog; p.log.forEach(x => { x.read = true; }); save(); return renderPool(); }
     if (hit('[data-plcat]')) return $('#plCatDlg').showModal();
     if (hit('[data-plsim]')) return planOpen();
+    const ep = hit('[data-entry-open]');
+    if (ep) { e.stopPropagation(); return planOpen(ep.dataset.entryOpen); }
     const favBtn = hit('[data-fav]');
     if (favBtn) {
       const code = favBtn.dataset.fav, i = p.fav.indexOf(code);
@@ -4569,7 +4591,7 @@ function renderPool() {
     return `<div class="cd pl-disc${!x.done && n >= 0 && n <= 7 ? ' soon' : ''}" title="${esc(x.per)}${x.done ? '已披露' : '预约披露'} ${x.d}">${x.done ? '业绩披露' : '预约披露'} ${md}</div>`;
   };
   const scanTag = o => { const d = POOL_BY[o.k]; return d?.gone ? `<span class="tg" title="${esc(`${d.gone.d} 移出名单:${d.gone.why}。还持有,所以继续显示`)}">已移出名单</span>` : d?.since && daysBetween(d.since, TODAY) <= 30 ? `<span class="tg" title="${esc(`${d.since} 由全市场扫描加入`)}">新进</span>` : ''; };
-  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}${o.cl.shine ? '<span class="tg turn">优质错杀</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
+  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}${o.cl.shine ? '<span class="tg turn">财务较好 · 待复核</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
   const distressTip = o => {
     if (!(o.gamb > 0) || !(o.q?.price > 0)) return '博弈价还算不出';
     if (o.q.price > o.gamb && !o.tr) return '未到博弈区，多看少动';
@@ -4580,13 +4602,13 @@ function renderPool() {
     if (!(o.F > 0)) return '';
     const vT = o.Fv > 0 ? `${o.vName}中位数 ${o.v50.toFixed(1)} 倍${o.peCap ? `,周期股按 18 倍算` : ''} → ${px(o.Fv)}` : '';
     const f = o.overPay
-      ? `分红 ${o.dps.toFixed(2)} 比每股收益 ${o.vBase.toFixed(2)} 还多(派息率 ${fp(o.payX)}),这份分红不一定保得住,不按股息率算。合理价只看估值:${vT}`
+      ? `分红 ${o.dps.toFixed(2)} 比每股收益 ${o.vBase.toFixed(2)} 还多(派息率 ${fp(o.payX)}),这份分红不一定保得住,不按股息率算。估值参考价只看估值:${vT}`
       : o.byV
-      ? `分红 ${o.dps.toFixed(2)} 只有 5 年内高点 ${o.dpsHi.toFixed(2)} 的 ${fp(o.dps / o.dpsHi)},过去的股息率是按高分红算的,不再可比。合理价改用估值:${vT}${o.vCap ? `。但估值可能被利润低谷年份抬高,最多取股息率算法 ${px(o.Fy)} 的 1.25 倍,合理价 ${px(o.F)}` : ''}`
+      ? `分红 ${o.dps.toFixed(2)} 只有 5 年内高点 ${o.dpsHi.toFixed(2)} 的 ${fp(o.dps / o.dpsHi)},过去的股息率是按高分红算的,不再可比。估值参考价改用估值:${vT}${o.vCap ? `。但估值可能被利润低谷年份抬高,最多取股息率算法 ${px(o.Fy)} 的 1.25 倍,估值参考价 ${px(o.F)}` : ''}`
       : o.F === o.Fy
-        ? `合理价 ${px(o.F)} = 每股分红 ${o.dps.toFixed(2)} ÷ 它自己 5 年常态股息率 ${pct(o.y50)},也就是股息率回到常态时的价格${vT ? `(估值算出 ${px(o.Fv)},取较低的)` : ''}`
-        : `合理价 ${px(o.F)} 取估值:${vT}(按股息率常态 ${pct(o.y50)} 算是 ${px(o.Fy)},取较低的)`;
-    const g = o.cl.c === 'k' && o.gamb ? `。困境股打折:合理价 × (1 − 1.5 × 月波动 ${fp(o.sm)}) = ${px(o.gamb0)}${o.gambMa ? `,但还要比${o.ma13B ? `均线低一个月度波动;一直在跌,52 周均线 ${px(o.ma52)} 跟不上,改用 13 周均线 ${px(o.ma13)}` : ` 52 周均线 ${px(o.ma52)} 低一个月度波动`}` : ''}${o.gambLo ? `;估值算出来离现在的走势太远,按最近股价兜底:前 13 周最低收盘 ${px(o.low13)} 和${o.ma13B ? ' 13 周' : ' 52 周'}均线下方两个月波动 ${px(o.maB * (1 - 2 * o.sm))} 取较高的` : ''},博弈线 ${px(o.gamb)},到那里股息率约 ${pct(o.dps / o.gamb)}` : o.b1Ma ? '' : o.b1Y ? `。但收息还要求股息率比 10 年国债 ${pct(o.y10)} 高 2 个百分点,股价 ≤ ${px(o.yLine)} 才够,买入线取这条更低的 ${px(o.b1)}` : o.b1 ? `。买入线 ${px(o.b1)}` : '';
+        ? `估值参考价 ${px(o.F)} = 每股分红 ${o.dps.toFixed(2)} ÷ 它自己 5 年常态股息率 ${pct(o.y50)},也就是股息率回到常态时的价格${vT ? `(估值算出 ${px(o.Fv)},取较低的)` : ''}`
+        : `估值参考价 ${px(o.F)} 取估值:${vT}(按股息率常态 ${pct(o.y50)} 算是 ${px(o.Fy)},取较低的)`;
+    const g = o.cl.c === 'k' && o.gamb ? `。困境股打折:估值参考价 × (1 − 1.5 × 月波动 ${fp(o.sm)}) = ${px(o.gamb0)}${o.gambMa ? `,但还要比${o.ma13B ? `均线低一个月度波动;一直在跌,52 周均线 ${px(o.ma52)} 跟不上,改用 13 周均线 ${px(o.ma13)}` : ` 52 周均线 ${px(o.ma52)} 低一个月度波动`}` : ''}${o.gambLo ? `;估值算出来离现在的走势太远,按最近股价兜底:前 13 周最低收盘 ${px(o.low13)} 和${o.ma13B ? ' 13 周' : ' 52 周'}均线下方两个月波动 ${px(o.maB * (1 - 2 * o.sm))} 取较高的` : ''},博弈线 ${px(o.gamb)},到那里股息率约 ${pct(o.dps / o.gamb)}` : o.b1Ma ? '' : o.b1Y ? `。但收息还要求股息率比 10 年国债 ${pct(o.y10)} 高 2 个百分点,股价 ≤ ${px(o.yLine)} 才够,买入线取这条更低的 ${px(o.b1)}` : o.b1 ? `。买入线 ${px(o.b1)}` : '';
     const m = o.cl.c !== 'k' && o.b1Ma ? `。原来的买入线 ${px(o.b1Raw)},但${tightWhy(o)},入场价需要结合近期价格收紧,买入线压到均线 ${px(o.b1Ma)} 下方一个月度波动 = ${px(o.b1)}` : '';
     return f + g + m;
   };
@@ -4602,18 +4624,18 @@ function renderPool() {
   const posCell = o => {
     if (o.cl?.c === 'k' || o.cl?.c === 'r') {
       return `<td class="ct"><span class="pl-pos"><span class="pl-ph">${o.lv != null ? `<span class="pl-lv ${POOL_LV[o.lv][0]}" title="${esc(posTip(o))}">${POOL_LV[o.lv][1]}</span>` : ''}</span>${o.pct != null ? `<span class="pl-bar" title="${esc(posTip(o))}"><i style="left:${((1 - o.pct) * 100).toFixed(1)}%"></i></span>` : ''}
-      <span class="pl-pr lkd"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span>${o.cl.c === 'k' && o.gamb ? '' : lockLine(o)}${o.cl.c === 'k' && o.gamb ? `<span class="gamb" title="困境股的打折买点:比合理价低 1.5 个月度波动,也比均线(52 周和 13 周取低的)低一个月度波动,但不低于最近 13 周的最低收盘。点开看价格依据"><em>博弈线</em><b class="num">${px(o.gamb)}</b></span>` : ''}</span></span></td>`;
+      <span class="pl-pr lkd"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span>${o.cl.c === 'k' && o.gamb ? '' : lockLine(o)}${o.cl.c === 'k' && o.gamb ? `<span class="gamb" title="困境股的打折买点:比估值参考价低 1.5 个月度波动,也比均线(52 周和 13 周取低的)低一个月度波动,但不低于最近 13 周的最低收盘。点开看价格依据"><em>博弈线</em><b class="num">${px(o.gamb)}</b></span>` : ''}</span></span></td>`;
     }
     if (o.lv == null) return '<td class="ct"><span class="sm">历史不足</span></td>';
     const g = o.b1 ? o.q.price / o.b1 - 1 : null;
     const prem = o.F > 0 ? (o.q.price / o.F - 1) * 100 : null;
-    const st = g == null ? '' : o.far ? `<span class="pl-ps">贵 ${prem.toFixed(0)}%<span class="lg"> · 短期难回落</span></span>` : g <= 0 ? (o.act?.a === 'wait' || o.act?.a === 'no' ? `<span class="pl-ps">低于买入线 ${(-g * 100).toFixed(0)}%<span class="lg"> · 暂不买</span></span>` : o.sig?.k === 'buy2' ? `<span class="pl-ps deep">✓ 跌破第二笔<span class="lg"> ¥${o.b2.toFixed(2)}</span></span>` : `<span class="pl-ps ok">✓ 低于买入线 ${(-g * 100).toFixed(0)}%</span>`) : g <= .05 ? `<span class="pl-ps near"><span class="lg">接近 · </span>差 ${(g * 100).toFixed(1)}%</span>` : `<span class="pl-ps"><span class="lg">还</span>差 ${(g * 100).toFixed(1)}%</span>`;
+    const st = g == null ? '' : o.far ? `<span class="pl-ps">贵 ${prem.toFixed(0)}%<span class="lg"> · 估值溢价较大</span></span>` : g <= 0 ? (o.act?.a === 'wait' || o.act?.a === 'no' ? `<span class="pl-ps">低于买入线 ${(-g * 100).toFixed(0)}%<span class="lg"> · 暂不买</span></span>` : `<span class="pl-ps ok">✓ 低于买入线 ${(-g * 100).toFixed(0)}%</span>`) : g <= .05 ? `<span class="pl-ps near"><span class="lg">接近 · </span>差 ${(g * 100).toFixed(1)}%</span>` : `<span class="pl-ps"><span class="lg">还</span>差 ${(g * 100).toFixed(1)}%</span>`;
     return `<td class="ct"><span class="pl-pos"><span class="pl-ph"><span class="pl-lv ${POOL_LV[o.lv][0]}" title="${esc(posTip(o))}">${POOL_LV[o.lv][1]}</span>${o.act ? `<span class="pl-evm ${o.act.a}">${ACT[o.act.a]}</span>` : ''}${st}</span><span class="pl-bar" title="${esc(posTip(o))}"><i style="left:${((1 - o.pct) * 100).toFixed(1)}%"></i></span>
       ${o.b1 ? `<span class="pl-pr"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span><span title="${esc(priceTip(o))}"><em>买入线</em><b class="num">${px(o.b1)}</b></span></span>` : ''}</span></td>`;
   };
   const yCell = o => `<td title="每股分红 ÷ 现价。盘中是实时价，收盘后是收盘价"><b class="num">${o.yld ? pct(o.yld) : '—'}</b></td>`;
   const qTip = o => o.qual ? o.qual.parts.map(x => `${x.n} ${x.s.toFixed(0)}/${x.max}:${x.t}`).join('\n') : '年报不足 3 年,算不出来';
-  const ACT = { buy: '可以买', probe: '先试探', near: '接近', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
+  const ACT = { buy: '按计划复核', probe: '按条件复核', near: '接近', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
   const gridHtml = o => {
     if (!o.grid) return '';
     if (!(o.amp > 0)) return '<span class="pl-grid">已到买点。近 20 日振幅还在算</span>';
@@ -4625,7 +4647,7 @@ function renderPool() {
   };
   const evalCell = o => {
     const act = o.act || { a: 'wait', t: '' };
-    const badge = o.cl.c === 'k' ? distressTip(o) : ACT[act.a];
+    const badge = o.cl.c === 'k' ? '风险待复核' : ACT[act.a];
     const bcls = o.cl.c === 'k' ? 'distress' : act.a;
     return `<td class="pl-ev lg"><span class="pl-ap ${bcls}" title="${esc(act.t || '')}">${badge}</span></td>`;
   };
@@ -4651,7 +4673,7 @@ function renderPool() {
     const gap = o.b1 > 0 && o.q?.price > 0 ? `现价${o.q.price > o.b1 ? `仍高于原买入线 ${pbPct(o.q.price / o.b1 - 1)}` : '已到原买入线以下'}。` : '';
     return `<span class="pl-pb-detail"><b class="pl-pb-title pb-${x.trend}">${esc(x.label)}</b><span class="pl-pb-metrics"><span>连跌 <b>${x.streak}</b> 天</span><span>5日 <b>${pbPct(x.r5)}</b></span><span>距20日收盘高点 <b>${pbPct(x.dd)}</b></span></span><span class="sm">${trend}。${rhythm} ${pbRisk(o) ? `${pbRisk(o)}的原因仍需先复核。` : ''}${gap}</span><small class="sm">截至 ${x.date} 收盘 · 前复权 · 盘中当日不计入连跌${hmIn(Date.now(), 'Asia/Shanghai') < '15:05' && Number.isFinite(o.q?.chg) ? ` · 今日暂 ${pbPct(o.q.chg)}` : ''}${x.stale ? ' · 日线已过期,暂不作为回调观察信号' : ''}</small></span>`;
   };
-  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷的买入线上锁，困境观察不看买入线，只看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg" title="用前复权日线观察短期回落和中期趋势;点开看统计日期和依据">趋势回调</span>', '<span class="lg"><span title="点开股票看原因、公司质量、分批和网格">结论</span></span>'];
+  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷的买入线上锁，困境观察不看买入线，只看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg" title="用前复权日线观察短期回落和中期趋势;点开看统计日期和依据">趋势回调</span>', '<span class="lg"><span title="点开股票看原因、财务质量、分批和网格">结论</span></span>'];
   const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + pbCell(o) + evalCell(o);
   const nc = COLS.length;
   const detail = o => {
@@ -4664,17 +4686,19 @@ function renderPool() {
     const whyH = o.cl.c === 'g' ? '为什么是重点关注' : o.cl.c === 'r' ? '为什么有风险' : o.cl.c === 'k' ? '为什么是困境观察' : o.cl.c === 'd' ? '为什么是待验证' : '为什么还没进重点关注';
     return `<tr class="pl-det"><td colspan="${nc}"><div class="pl-dw">
       <div><h5>${onFocus && o.cl.c !== 'g' ? `自选重点关注 · ${whyH}` : whyH}</h5><ul class="pl-ck">${o.cl.c === 'k' ? li(null, '死雷未触发。下面是短期瑕疵，不拉黑，只在博弈线以下轻仓') : ''}${ck}</ul>
-        <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算。盘中用实时价，收盘后用收盘价${o.t === 'cyc' ? ';周期股不进重点关注,景气见顶进困境观察' : ''}</p></div>
+        <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算${o.t === 'cyc' ? '；周期股按现有额度限制' : ''}。</p>
+        ${o.F > 0 ? `<div class="pl-plan-inline"><h5>建仓计划</h5>${entryPanel(o, false)}</div>` : ''}</div>
       <div><h5>能不能买</h5>
         <div class="pl-kv"><span>业务现状</span><span class="pl-biz">${biz.tags.map(x => `<b tabindex="0" class="${x.warn ? 'warn' : ''}" data-tip="${esc(x.tip)}">${esc(x.t)}</b>`).join('')}${biz.period ? biz.url ? `<a href="${esc(biz.url)}" target="_blank" rel="noopener noreferrer" title="查看业务描述依据,财务标签随财报更新">${esc(biz.period)} ↗</a>` : `<small>${esc(biz.period)}</small>` : ''}</span></div>
         <div class="pl-kv"><span>趋势回调</span>${pbDetail(o)}</div>
-        <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? distressTip(o) : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
+        <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? '风险待复核' : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
         ${o.F > 0 ? `<div class="pl-kv"><span>价格依据</span><span class="sm pl-anc">${esc(anchorTxt(o))}</span></div>` : ''}
-        <div class="pl-kv"><span>公司质量</span><span class="pl-qd">${qualLine(o)}${o.qual ? o.qual.parts.map(x => `<span class="${x.s / x.max < .5 ? 'lo' : ''}" title="${esc(x.t)}">${x.n} <b>${x.s.toFixed(0)}</b>/${x.max}</span>`).join('') : '<span class="sm">年报不足 3 年,算不出来</span>'}</span></div>
-        ${o.tr && (o.tr.kind === 'k' || act.a === 'buy' || act.a === 'probe') ? `<div class="pl-kv"><span>分批</span><span>${trHtml(o)}</span></div>` : ''}
+        <div class="pl-kv"><span>财务质量</span><span class="pl-qd">${qualLine(o)}${o.qual ? o.qual.parts.map(x => `<span class="${x.s / x.max < .5 ? 'lo' : ''}" title="${esc(x.t)}">${x.n} <b>${x.s.toFixed(0)}</b>/${x.max}</span>`).join('') : '<span class="sm">年报不足 3 年,算不出来</span>'}</span></div>
+
         ${o.grid ? `<div class="pl-kv"><span>网格</span><span>${gridHtml(o)}</span></div>` : ''}
-        <button class="run sm ghost" data-prof="${o.k}">看分红档案 →</button>
-      </div></div></td></tr>`;
+      </div>
+      <div class="pl-detail-actions">${o.F > 0 ? `<button class="run sm ghost" type="button" data-entry-open="${o.k}">${o.entry?.saved ? '查看计划 / 登记成交' : '设置预算与计划'} →</button>` : ''}<button class="run sm ghost" data-prof="${o.k}">看分红档案 →</button></div>
+      </div></td></tr>`;
   };
   const qn = poolQ.replace(/\s+/g, '').toLowerCase();
   const held = new Set(S.holdings.map(hkey)), heldXs = all.filter(o => held.has(o.k));
@@ -4683,7 +4707,7 @@ function renderPool() {
   const useFocus = !qn && p.tab === 'g', useFav = !qn && p.tab === 'fav';
   const inTab = o => qn ? poolHit(o, qn) : p.tab === 'all' || p.tab === 'g' || p.tab === 'fav' || (p.tab === 'hold' ? held.has(o.k) : indOf(o.sub) === p.tab);
   const actKey = o => o.cl.c === 'k' ? (o.gamb > 0 && o.q?.price > 0 && o.q.price <= o.gamb ? 'kin' : 'kout') : (o.act?.a || 'wait');
-  const ACTF = { buy: '可以买', probe: '先试探', near: '接近', wait: '等待', no: '暂不考虑', kin: '左侧可轻仓博弈', kout: '未到博弈区' };
+  const ACTF = { buy: '计划条件满足', probe: '确认式计划', near: '接近', wait: '等待', no: '暂不考虑', kin: '左侧可轻仓博弈', kout: '未到博弈区' };
   const base = (useFocus ? focus : useFav ? favList : all).filter(o => useFocus || useFav || (o.cl.c && inTab(o)));
   const actN = {}; for (const o of base) { const a = actKey(o); actN[a] = (actN[a] || 0) + 1; }
   if (p.act && !actN[p.act]) p.act = '';
@@ -4691,7 +4715,7 @@ function renderPool() {
   const pbFilters = { all: '全部状态', watch: '上升中回调', steady: '初步企稳', streak: '连跌≥3天', weak: '趋势走弱' };
   if (!(p.pbFilter in pbFilters)) p.pbFilter = 'all';
   const pbMatch = (o, mode) => mode === 'all' || (!!o.pullback && !o.pullback.stale && (mode === 'watch' ? o.pullback.watch && !pbRisk(o) : mode === 'steady' ? o.pullback.trend !== 'short' && o.pullback.stage === 'steady' && !pbRisk(o) : mode === 'streak' ? o.pullback.streak >= 3 : o.pullback.trend === 'weak'));
-  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${[['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']].map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、初步企稳筛选先排除有风险、待验证和困境观察;原买入条件照常显示。</small></div>`;
+  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${[['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']].map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、初步企稳筛选先排除有风险、待验证和困境观察;交易仍按风险与预算条件复核。</small></div>`;
   const rows = base.filter(o => (!p.act || actKey(o) === p.act) && pbMatch(o, p.pbFilter)).sort((a, b) => {
     if (['r5', 'streak', 'dd'].includes(p.pbSort)) {
       const av = a.pullback && !a.pullback.stale ? a.pullback[p.pbSort] : null, bv = b.pullback && !b.pullback.stale ? b.pullback[p.pbSort] : null;
@@ -4726,9 +4750,9 @@ function renderPool() {
     const gm = {}; for (const o of xs) { const g = POOL_GRP[o.q?.name]; if (g) (gm[g] = gm[g] || []).push(o.q.name); }
     const gl = Object.entries(gm).filter(([, ns]) => ns.length >= 2).map(([g, ns]) => `${esc(g)}(${ns.map(esc).join('、')})`);
     return `<div>${lbl} ${xs.length} 只:${d.map(([n, c]) => `${esc(n)} ${c}`).join(' · ')}${t[1] / xs.length > .4 ? ` <b>· ${esc(t[0])}占 ${(t[1] / xs.length * 100).toFixed(0)}%,超过 40%,同时买入注意分散</b>` : ''}${gl.length ? ` <b>· 同一实控人:${gl.join(';')}</b>` : ''}</div>`; };
-  const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('重点关注行业分布', gs, 5)}${concLine('可以买', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
+  const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('重点关注行业分布', gs, 5)}${concLine('计划条件满足', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
   const table = `<div class="box">
-      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'fav' ? '我的收藏' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFav || !favN(rows) ? '' : ` ·<span class="pl-star">★</span>${favN(rows)} 只`}</span><small>${useFav ? '这里是你点亮 ★ 的股票，再点一次就移出。能不能买仍看右边的结论，不会因为收藏就改成可以买' : useFocus ? '这页仍是同花顺高息股分组。点名字前的 ☆ 加入我的收藏。能不能买仍看右边的结论，不会因为在这页就改成可以买' : '重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。点名字前的 ☆ 加入我的收藏。⚠ 困境观察 = 只有短期瑕疵,不看买入线,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐'}</small></div>
+      <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'fav' ? '我的收藏' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFav || !favN(rows) ? '' : ` ·<span class="pl-star">★</span>${favN(rows)} 只`}</span><small>${useFav ? '这里是你点亮 ★ 的股票，再点一次就移出。执行仍需核对右侧结论与预算，不会因收藏放宽条件' : useFocus ? '这页仍是同花顺高息股分组。点名字前的 ☆ 加入我的收藏。执行仍需核对右侧结论与预算，名单不代表买入建议' : '重点关注 = 死雷和活雷都没有、财务质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。点名字前的 ☆ 加入我的收藏。⚠ 困境观察 = 只有短期瑕疵,不看买入线,暂停新增投入，先复核业务风险。◇ 待验证 = 数据还没齐'}</small></div>
       ${pbTools}${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg"') ? ' lg' : ''}">${i === nc - 1 ? evHead : h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
         : `<div class="empty">${base.length && p.pbFilter !== 'all' ? '当前范围内没有符合这个回调状态的股票,可切回「全部状态」' : qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
     </div>`;
@@ -4745,287 +4769,22 @@ function renderPool() {
       ${card('银行 · 资产质量', banks.length, bBad, '不良率 / 拨备覆盖率连续两期变差 → 困境观察', bWarn.length ? `<p class="sm">最新一期变差 ${bWarn.length} 只,再变差一期就进入困境观察:</p><div class="pl-nms">${nm(bWarn)}</div>` : '')}
       ${card('公用事业 / 交运 · 现金流', stab.length, [], '单年现金流不再单独排雷,近 3 年合计仍是死雷')}
       ${card('消费 · 分红率 vs 利润', cons.length, cBad, '分红率跳升到 80% 以上且利润下降')}
-      ${card('周期 · 利润 vs 股息率', cyc.length, yBad, '利润同比降超 30% 且股息率被动跳升', yTop.length ? `<p class="sm">景气见顶(ROE 在自身历史 70% 分位以上且利润增速放缓)划入困境观察,只在博弈线以下轻仓:</p><div class="pl-nms">${nm(yTop)}</div>` : '<p class="sm">暂无景气见顶迹象(ROE 在自身历史 70% 分位以上且利润增速放缓)</p>')}
+      ${card('周期 · 利润 vs 股息率', cyc.length, yBad, '利润同比降超 30% 且股息率被动跳升', yTop.length ? `<p class="sm">景气见顶(ROE 在自身历史 70% 分位以上且利润增速放缓)划入困境观察,风险解除前只观察参考线，不自动建议新增投入:</p><div class="pl-nms">${nm(yTop)}</div>` : '<p class="sm">暂无景气见顶迹象(ROE 在自身历史 70% 分位以上且利润增速放缓)</p>')}
     </div>`;
-  const rules = `<details class="hint pl-rules"><summary>分类规则</summary>
-      <p>股息率按收盘价算。新进要 ≥3%,不到 3% 的不新加进来;已经在池里的,跌破 3% 但还在 2.5% 以上先留着,跌破 2.5% 才进入待确认移出。分三层,每份数据只用一次:<b>排雷</b>回答能不能碰,<b>公司质量</b>回答好到什么程度,<b>估值和买入价</b>回答什么时候买。重点关注 = 死雷和活雷都没有 + 公司质量 ≥65 + 综合位置 ≥60% + 利差分位 ≥20%。名字前的 ★ 是自己的收藏,点亮后进「我的收藏」,跟这个分类无关。排雷、年报、综合位置或利差历史对不上的进 ◇ 待验证,不算一般观察。死雷(ST、亏损、连续两年不分红、近 3 年现金流盖不住分红、消费分红率跳升)仍是有风险,买入线上锁。活雷(银行资产质量变差、派息率超过 100%、分红削减、周期景气见顶、股息率异常偏高)进 ⚠ 困境观察:不显示买入线,博弈线 = 合理价 × (1 − 1.5 × 月度波动),且不高于均线 × (1 − 月度波动)(52 周和 13 周取较低的,下跌通道里 52 周均线跟不上),不低于前 13 周最低收盘价和均线 × (1 − 2 × 月度波动) 中较高的那个;跌破才提示左侧轻仓,建议不超过 1/3 仓。质量分 ≥65 且股息率分位 ≥80% 的额外标成优质错杀。瑕疵变成死雷则提示止损清仓;瑕疵解除回到重点关注后,提示右侧可加仓。</p>
-      <p><b>第一层 · 死雷(任一触发 → 有风险)</b>:ST / 退市;市盈率为负,或最新年报扣非净利润为负,或扣非净利润连续两期为负;近 3 年经营现金流 / 分红 < 1(金融股不看);连续两年没分红;消费股分红率跳升到 80% 以上且利润下降。<b>活雷(→ 困境观察,不拉黑)</b>:银行资产质量连续两期变差;派息率超过 100%;分红总额削减超过 10% 且不是利润带动(派息率没降、最新季报利润同比不差于 −15% 的仍不算);周期股景气见顶;股息率在近 5 年 85% 分位以上,同时派息率超过 80% 或利润下滑。稳定类单年现金流不再单独排雷。</p>
-      <p><b>第二层 · 公司质量</b>:低于 65 分只进一般观察;能打分但缺了整项时标「置信度低」。<b>第三层 · 估值</b>:不再另算估值温度。重点关注要综合位置 ≥60%,并且股息率−国债利差分位 ≥20%。周期股不进重点关注,景气见顶进困境观察。</p>
-      <p>52 周均线、13 周均线、近一年高低点、近 4 周低点、波动和趋势用前复权价;股息率历史继续用不复权价。分类和股息率都用现价,盘中不再改用昨收。<b>合理价</b> = 「分红 ÷ 近 5 年股息率中位数」和「估值中位数 × 每股收益或净资产」中较低者;近 12 个月分红不到 5 年内高点一半的,过去的股息率是按高分红算的,改用估值,但最多取股息率算法的 1.25 倍,防止利润低谷年份把市盈率中位数抬高。分红超过每股收益(派息率 &gt; 100%)的,这份分红不一定保得住,合理价只看估值。周期股的市盈率中位数最多按 18 倍算。买入线不高于收息门槛价 = 分红 ÷ (10 年国债 + 2%),否则会出现低于买入线却因为利差不够不能买的矛盾。第二笔 = 第一笔再回调一个月度波动。困境股博弈线 = 合理价 × (1 − 1.5 × 月度波动),且不高于均线 × (1 − 月度波动);均线取 52 周和 13 周里较低的:下跌通道里 52 周均线被一年前的高价拖着,跟不上。也不低于前 13 周最低收盘价和均线 × (1 − 2 × 月度波动) 中较高的那个,免得估值把线压到股价根本碰不到的地方;现价在 52 周均线上方时,这条兜底不再被均线上限压住。<b>分批</b>:不看股息率绝对值,只看这只股票自己的买入线和均线。好公司跌破买入线后分四档,买入线 × (1 − 0 / 0.5 / 1 / 1.5 个月度波动),按 1:1:2:2 份越跌越多买,一天跌穿几档就买几档,不等止跌。<b>估值可能下台阶时收紧</b>:看三个信号,最新季报利润同比下滑超过 5%、还在下跌通道(13 周均线低于 52 周且现价在 13 周均线下方)、现价比买入线低一个半月度波动以上。买入线高于近一年最高周收盘价(前复权)时,所有行业都按均线收紧,防止长期估值锚抬高入场价;其余信号下稳定类(水电、公路、运营商等)不收紧;金融要锚过时,或利润下滑加下跌通道;消费、其他和周期任意一个就收紧。收紧后买入线不高于均线下方一个月度波动,现价在 52 周均线下方时均线取 52 周和 13 周里低的,在上方时取高的。还在跌或一次跌穿四档的,不按四档一次买满,改成先试探 1 份,收盘站回 5 日线加 2 份、站回 10 日线加 3 份,结论写「先试探」。困境观察跌破博弈线先试探 1 份,之后收盘站回 5 日线加 2 份、站回 10 日线加 3 份,加仓不超过博弈线上方一个月度波动,合计不超过计划仓位 1/3;收盘重新高于博弈线一个月度波动,或连续 10 天收在博弈线上方,这一轮结束。网格只在重点关注跌到第一笔买入价、或困境观察跌到博弈线时出现，间距用近 20 个交易日每天振幅的平均值，跌一步是振幅的 0.8，涨一步是 0.9；困境股仓位仍不超过计划仓位的 1/3。<b>拥挤度</b> = 中证红利成交量占沪深两市比例的分位和它自身成交量分位的平均(20 日均值,近约 2.5 年),低于 40% 低温、高于 80% 高温。</p>
-      <p><b>公司质量</b>(0–100,80 以上优秀、65 以上良好、50 以上一般)= 盈利能力 25(5 年加权平均 ROE、毛利率、净利率)+ 稳定性 20(ROE 波动、利润下滑次数、最新一期利润同比)+ 财务安全 20(资产负债率、流动比率;银行看不良率、拨备覆盖率)+ 现金含金量 15(经营现金流 / 利润)+ 分红质量 20(连续分红年数、分红增长、派息率是否在 30%–75%);5 年里越近的年份权重越大(最新一年 35%,往前 25%、18%、12%、10%);公用事业放宽负债要求,金融企业不看现金流,缺的项按其余满分折算;详情里低于该项一半分数的标红。</p>
-      <p><b>结论</b>:有风险 → 暂不考虑,买入线上锁;困境观察 → 不看买入线,现价高于博弈线写「未到博弈区,多看少动」,跌破后按分批走:还在 5 日线下方写「超跌中 · 只拿试探仓」,当天收盘站回 5 日线或 10 日线写「站回均线 · 可加仓」,三笔都触发写「博弈仓已满」,合计不超过 1/3 仓;待验证 → 等待,先把缺的数据补上;公司质量偏弱、股息率比 10 年国债高不到 2 个百分点 → 等待;没有景气见顶的周期股,综合位置没到 60% → 等待,到了按普通规则走、仓位减半;没到买入价时按差距和自身月度波动估时间(一个月波动以内「1 个月内可能到」,两个月以内「约 1–3 个月」,再远「要等明显回调」,是概率不是预测);现价比合理价贵 30% 及以上 → 「现价比合理价贵 xx%,短期难回落」;到了买入价但还在下跌:公司质量 ≥65 → 可以买,按分批档位越跌越买;其余 → 接近;公司质量一般 → 只观察;其余 → 可以买。第二笔 = 第一笔再回调一个月度波动,跌破可以加仓。</p>
-      <p>全部由公开数据按规则自动计算,只帮你缩小范围、管住手,不构成投资建议。</p></details>`;
+  const rules = `<details class="box" style="margin-top:20px"><summary>当前规则与数据口径</summary>
+    <p><b>先核对风险，再看价格，最后按预算执行。</b>保留现有重点关注、观察、困境观察、待验证、有风险分类。重点关注是筛选名单，不等于已完成业务研究或必须买入。</p>
+    <p><b>财务质量</b>只概括已取得的财报指标，不覆盖护城河、管理层激励和未来产品表现。缺项及过期数据会限制新增投入提示。同一股价会同时影响股息率、估值与综合位置，这些不是多份独立安全证据。</p>
+    <p><b>价格依据</b>采用历史估值与股息率作参考：每股收益和净资产取已公布年报，分红优先取最近可用完整财年。与 TTM 盈利、MRQ 净资产、近12月分红不同，不能混用。高增长不等于盈利可以持续，低分位不等于价格底部。经营现金流覆盖分红也不能替代对必要投入和债务的检查。</p>
+    <p><b>建仓计划</b>按账户、单只预算保存一套计划。估值折扣试算采用15/25/30/30%的本档资金权重，原波动分档保留作对照，两者尚未完成收益比较。确认式计划仍按前档真实成交、后续交易日收盘重新站回均线确认。困境观察不自动建议新增投入；周期类型和困境类型保留原有额度限制。</p>
+    <p><b>价格触及不是成交。</b>只有登记真实成交才更新已用额度；初始投入按用户核对后的持仓成本快照记录。计划登记不会自动修改持仓，卖出也不会自动恢复本轮预算。行情刷新不重排已保存价位；新财报、分红或执行条件变化时先复核计划。当前默认不提供短线网格或自动到期接回建议。</p>
+    <p>历史分位和参考价格不是收益承诺；本地计划不向券商下单。完整策略效果需使用当时可得数据、含分红费用的独立回测验证。</p></details>`;
   body.innerHTML = mac + log + `<div class="pl-main">${tabs}${table}</div>` + rules;
   planTick();
 }
 
-/* 模拟建仓:自己填的股数和价位,存在本机,不写进持仓。现价用股票池的实时价 */
-const planCfg = () => {
-  const d = { k: '', shares: 6000, mode: 'price', rungs: [], sells: [], made: '', dropFrom: 'line', dropPct: 5, dropN: 4, sellFrom: 'cost', sellPx: 0, sellPct: 10, sellN: 3 };
-  if (!S.plan) S.plan = {};
-  for (const k in d) if (S.plan[k] == null) S.plan[k] = d[k];
-  if (!Array.isArray(S.plan.rungs)) S.plan.rungs = [];
-  if (!Array.isArray(S.plan.sells)) S.plan.sells = [];
-  return S.plan;
-};
-const planPx = v => v > 0 ? '¥' + (+v).toFixed(v < 10 ? 3 : 2) : '—';
-const planNames = () => Object.fromEntries((POOL_SCAN?.list || []).map(x => ['A:' + x.c, x.n]));
-const planStock = () => { const k = planCfg().k; if (!k || !POOL_BY[k]) return null; try { return poolCalc(k); } catch { return null; } };
-const planSplit = (prices, weights, shares) => {
-  const t = weights.reduce((a, b) => a + b, 0) || 1; let used = 0;
-  return prices.map((p, i) => {
-    const n = i === prices.length - 1 ? Math.max(0, Math.round(shares) - used) : Math.round(shares * weights[i] / t);
-    used += n; return { p: Math.round(p * 1000) / 1000, n };
-  }).filter(x => x.n > 0 && x.p > 0);
-};
-const planSys = (o, shares) => {
-  const sm = o?.sm > 0 ? o.sm : .06, dist = o?.cl?.c === 'k' && o.gamb > 0;
-  const base = dist ? o.gamb : (o?.b1 > 0 ? o.b1 : o?.q?.price);
-  if (!(base > 0) || !(shares > 0)) return [];
-  return planSplit((dist ? [0, .5, 1] : [0, .5, 1, 1.5]).map(m => base * (1 - m * sm)), dist ? [1, 2, 3] : [1, 1, 2, 2], shares);
-};
-const planRows = xs => (xs || []).filter(x => x.p > 0 && x.n > 0).map(x => ({ p: +x.p, n: Math.round(+x.n) }));
-const planCost = rows => { const n = rows.reduce((a, x) => a + x.n, 0); return n ? rows.reduce((a, x) => a + x.p * x.n, 0) / n : 0; };
-const planSettle = (buys, sells) => {
-  const sn = buys.reduce((a, x) => a + x.n, 0), sc = buys.reduce((a, x) => a + x.p * x.n, 0), cost = sn ? sc / sn : 0;
-  const ask = sells.reduce((a, x) => a + x.n, 0);
-  const lots = sells.map(x => ({ p: x.p, n: x.n, take: 0 }));
-  if (ask > sn && sn > 0) {
-    let used = 0;
-    lots.forEach((x, i) => {
-      const n = i === lots.length - 1 ? sn - used : Math.min(sn - used, Math.round(sn * x.n / ask));
-      x.take = Math.max(0, n); used += x.take;
-    });
-  } else {
-    let left = sn;
-    for (const x of lots) { x.take = Math.min(left, x.n); left -= x.take; }
-  }
-  const sold = lots.reduce((a, x) => a + x.take, 0), back = lots.reduce((a, x) => a + x.take * x.p, 0);
-  return { sn, sc, cost, sold, left: sn - sold, back, ask, lots, profit: back - cost * sold };
-};
-const planYen = n => (n < 0 ? '-' : '') + money(Math.abs(n), 0);
-const planDrop = (g, o) => {
-  const line = o?.cl?.c === 'k' ? o.gamb : o?.b1, base = g.dropFrom === 'now' ? o?.q?.price : (line || o?.q?.price);
-  const n = Math.min(12, Math.max(1, Math.round(+g.dropN) || 4)), step = Math.max(.5, +g.dropPct || 5) / 100;
-  if (!(base > 0)) return [];
-  const ps = []; for (let i = 0; i < n && base * (1 - step * i) > 0; i++) ps.push(base * (1 - step * i));
-  return planSplit(ps, ps.map(() => 1), g.shares);
-};
-const planScale = (rows, total) => {
-  const xs = (rows || []).map(x => ({ p: +x.p || 0, n: Math.round(+x.n) || 0 })).filter(x => x.p > 0);
-  const t = Math.max(0, Math.round(+total || 0));
-  if (!xs.length || !t) return xs;
-  const sum = xs.reduce((a, x) => a + x.n, 0);
-  return planSplit(xs.map(x => x.p), sum > 0 ? xs.map(x => x.n) : xs.map(() => 1), t);
-};
-const planSellGen = (g, cost) => {
-  const base = g.sellFrom === 'px' ? +g.sellPx : cost, n = Math.min(12, Math.max(1, Math.round(+g.sellN) || 3)), step = Math.max(.5, +g.sellPct || 10) / 100;
-  if (!(base > 0) || !(g.shares > 0)) return [];
-  return planSplit(Array.from({ length: n }, (_, i) => base * (1 + step * (i + 1))), Array(n).fill(1), g.shares);
-};
-let planLock = 0;
-function planSync() {
-  if (planLock) return planCfg();
-  const g = planCfg(), sh = $('#simSh'); if (!sh) return g;
-  g.shares = Math.max(0, Math.round(+sh.value || 0));
-  if ($('#simFrom')) g.dropFrom = $('#simFrom').value;
-  if ($('#simDp')) g.dropPct = +$('#simDp').value || g.dropPct;
-  if ($('#simDn')) g.dropN = +$('#simDn').value || g.dropN;
-  if ($('#simSf')) g.sellFrom = $('#simSf').value;
-  if ($('#simSpx')) g.sellPx = +$('#simSpx').value || 0;
-  if ($('#simSp')) g.sellPct = +$('#simSp').value || g.sellPct;
-  if ($('#simSn')) g.sellN = +$('#simSn').value || g.sellN;
-  const read = tag => [...document.querySelectorAll(`#simLeft [data-${tag}]`)].map(row => ({ p: +row.querySelector('[data-rp]').value || 0, n: Math.round(+row.querySelector('[data-rn]').value || 0) }));
-  if (document.querySelector('#simLeft [data-buy], #simLeft [data-badd]')) g.rungs = read('buy');
-  if (document.querySelector('#simLeft [data-sell], #simLeft [data-xadd]')) g.sells = read('sell');
-  save(); return g;
-}
-function planRef() {
-  const el = $('#simRef'); if (!el) return;
-  const o = planStock();
-  el.textContent = o ? `${o.name} · ${o.code}` : '';
-}
-function planFields() {
-  planLock++;
-  const g = planCfg(), o = planStock(), left = $('#simLeft'); if (!left) { planLock--; return; }
-  const dist = o?.cl?.c === 'k';
-  const ed = (rows, tag) => rows.length ? `<div class="sim-rungs">${rows.map((r, i) => `<div class="sim-rung" data-${tag}><input type="number" data-rp step="0.001" min="0" placeholder="价格" value="${r.p || ''}" /><input type="number" data-rn step="100" min="0" placeholder="股数" value="${r.n || ''}" /><button type="button" data-${tag}del="${i}" title="删除这一档">×</button></div>`).join('')}</div>` : '';
-  const rungs = g.mode === 'price'
-    ? `${ed(g.rungs, 'buy')}<div class="chips"><button type="button" class="run sm ghost" data-badd>加一档</button><button type="button" class="run sm ghost" data-ssys>按系统规则填</button></div>`
-    : `<div class="row"><div><label>起点</label><select id="simFrom"><option value="line" ${g.dropFrom === 'line' ? 'selected' : ''}>${dist ? '博弈线' : '买入线'}</option><option value="now" ${g.dropFrom === 'now' ? 'selected' : ''}>现价</option></select></div>
-        <div><label>每档跌幅 %</label><input type="number" id="simDp" value="${g.dropPct}" min="0.5" step="0.5" /></div></div>
-      <label>生成档数</label><input type="number" id="simDn" value="${g.dropN}" min="1" max="12" step="1" />
-      <div class="chips"><button type="button" class="run sm ghost" data-bdrop>按跌幅生成</button><button type="button" class="run sm ghost" data-badd>加一档</button></div>
-      ${ed(g.rungs, 'buy')}`;
-  try { left.innerHTML = `<div class="sec-h">操作</div>
-    <label>股票</label>
-    <input type="text" id="simQ" placeholder="搜索名称 / 代码" autocomplete="off" spellcheck="false" />
-    <div class="sim-hits" id="simHits"></div>
-    <div class="sim-pick" id="simRef"></div>
-    <label>计划股数</label><input type="number" id="simSh" min="0" step="100" value="${g.shares || 0}" />
-    <div class="seg" style="margin:12px 0"><button type="button" class="seg-btn${g.mode === 'price' ? ' active' : ''}" data-mode="price">按价格</button><button type="button" class="seg-btn${g.mode === 'drop' ? ' active' : ''}" data-mode="drop">按跌幅</button></div>
-    ${rungs}
-    <div class="sec-h" style="margin-top:16px">分批止盈</div>
-    <div class="row"><div><label>起点</label><select id="simSf"><option value="cost" ${g.sellFrom !== 'px' ? 'selected' : ''}>建仓成本</option><option value="px" ${g.sellFrom === 'px' ? 'selected' : ''}>自定价格</option></select></div>
-      <div><label>每档涨幅 %</label><input type="number" id="simSp" value="${g.sellPct}" min="0.5" step="0.5" /></div></div>
-    <div class="row" ${g.sellFrom === 'px' ? '' : 'hidden'}><div><label>自定价格</label><input type="number" id="simSpx" value="${g.sellPx || ''}" min="0" step="0.001" /></div></div>
-    <label>生成档数</label><input type="number" id="simSn" value="${g.sellN}" min="1" max="12" step="1" />
-    <div class="chips"><button type="button" class="run sm ghost" data-sgen>按涨幅生成</button><button type="button" class="run sm ghost" data-xadd>加一档</button></div>
-    ${ed(g.sells, 'sell')}`;
-  } finally { planLock--; }
-  planRef();
-}
-function planPaint(tag, rows) {
-  const nodes = [...document.querySelectorAll(`#simLeft [data-${tag}]`)];
-  if (nodes.length !== rows.length) return false;
-  nodes.forEach((row, i) => {
-    const p = row.querySelector('[data-rp]'), n = row.querySelector('[data-rn]');
-    if (p && p !== document.activeElement) p.value = rows[i].p ?? '';
-    if (n && n !== document.activeElement) n.value = rows[i].n ?? '';
-  });
-  return true;
-}
-function placeCaret(n, start, end) {
-  if (!n) return;
-  const len = String(n.value ?? '').length;
-  const a = Math.max(0, Math.min(start == null ? len : start, len));
-  const b = Math.max(0, Math.min(end == null ? a : end, len));
-  const type = n.getAttribute('type');
-  planLock++;
-  try {
-    if (type === 'number') n.type = 'text';
-    n.focus();
-    n.setSelectionRange(a, b);
-    if (type === 'number') n.type = 'number';
-  } catch { /* 个别浏览器数字框不支持选区 */ }
-  finally { planLock--; }
-}
-function planRefocus(fn) {
-  const el = document.activeElement, id = el?.id || '';
-  let a = null, b = null;
-  try { a = el?.selectionStart; b = el?.selectionEnd; } catch { /* 数字框读不到选区 */ }
-  fn();
-  placeCaret(id && document.getElementById(id), a, b);
-}
-function planLive(id) {
-  const g = planSync();
-  let rebuild = false;
-  if (id === 'simSh') {
-    g.rungs = planScale(g.rungs, g.shares);
-    g.sells = planScale(g.sells, g.shares);
-    rebuild = !planPaint('buy', g.rungs) || !planPaint('sell', g.sells);
-  } else if (id === 'simDp' || id === 'simDn' || id === 'simFrom') {
-    g.made = 'drop';
-    g.rungs = planDrop(g, planStock());
-    rebuild = id === 'simFrom' || !planPaint('buy', g.rungs);
-  } else if (id === 'simSp' || id === 'simSn' || id === 'simSpx' || id === 'simSf') {
-    g.sells = planSellGen(g, planCost(planRows(g.rungs)));
-    rebuild = id === 'simSf' || !planPaint('sell', g.sells);
-  } else if (document.activeElement?.closest?.('[data-buy]') && document.activeElement.matches?.('[data-rn]')) {
-    g.shares = g.rungs.reduce((a, x) => a + (x.n || 0), 0);
-    const sh = $('#simSh'); if (sh) sh.value = g.shares || 0;
-  }
-  save();
-  if (rebuild) planRefocus(() => planFields());
-  planOut();
-}
-function planSearch(q) {
-  const box = $('#simHits'); if (!box) return;
-  const s = q.replace(/\s+/g, '').toLowerCase();
-  if (!s) { box.innerHTML = ''; return; }
-  const names = planNames();
-  const hits = poolKeys().map(k => ({ k, name: C.quotes[k]?.name || names[k] || '', code: k.split(':')[1], sub: POOL_BY[k]?.sub || '' })).filter(o => o.name && poolHit(o, s)).slice(0, 8);
-  box.innerHTML = hits.map(o => `<button type="button" data-pick="${o.k}">${esc(o.name)}<em>${o.code} · ${esc(indOf(o.sub))}</em></button>`).join('') || '<span class="sm">没有这只</span>';
-}
-function planOut() {
-  const box = $('#simOut'); if (!box) return;
-  const g = planCfg(), o = planStock(), px = o?.q?.price || 0;
-  const buys = planRows(g.rungs), sells = planRows(g.sells), s = planSettle(buys, sells);
-  const { sn, sc, cost } = s, hit = buys.filter(x => px > 0 && px <= x.p);
-  const hn = hit.reduce((a, x) => a + x.n, 0), hc = hit.reduce((a, x) => a + x.p * x.n, 0), ha = hn ? hc / hn : 0;
-  const pnl = hn && px ? (px - ha) * hn : 0;
-  const div = o?.dps > 0 && sn ? o.dps * sn : 0, rate = s.sold ? s.profit / (s.cost * s.sold) : 0;
-  const gain = s.sold ? (s.profit > 0 ? '+' : '') + planYen(s.profit) : '—';
-  const line = o?.cl?.c === 'k' ? o.gamb : o?.b1, lineN = o?.cl?.c === 'k' ? '博弈线' : '买入线';
-  const note = !o || !s.sold ? '' : s.ask > s.sn ? `止盈股数超过持仓，按比例分成 ${s.lots.map(x => x.take.toLocaleString('zh-CN')).join('、')}` : s.left ? `止盈后还剩 ${s.left.toLocaleString('zh-CN')} 股` : '';
-  const kpi = (k, v, sub, gold) => `<div class="pl-mt"><span>${k}</span><b class="num${gold ? ' gold' : ''}">${v}</b><em>${sub}</em></div>`;
-  const chg = v => v == null || !isFinite(v) ? '—' : `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</span>`;
-  const row = (x, i, done, extra) => `<tr class="${done ? 'was' : ''}"><td>第 ${i + 1} 档</td><td class="num">${planPx(x.p)}</td><td>${extra}</td><td class="num">${x.n.toLocaleString('zh-CN')}</td><td class="num">${money(x.p * x.n, 0)}</td><td>${done ? '<i class="pl-ap buy">已到</i>' : '<i class="pl-ap wait">未到</i>'}</td></tr>`;
-  box.innerHTML = !o ? '<div class="empty">选一只股票后,右边显示成本和收益</div>' : `
-    <p class="sim-now">${esc(o.name)} ${o.code} · 现价 ${planPx(px)} · 股息率 ${o.yld ? pct(o.yld) : '—'} · ${lineN} ${planPx(line)}</p>
-    <div class="sim-kpis">
-      ${kpi('总成本', sn ? money(sc, 0) : '—', sn ? `均价 ${planPx(cost)}` : '—')}
-      ${kpi('止盈收益', gain, s.sold ? `${s.profit > 0 ? '+' : ''}${(rate * 100).toFixed(1)}%` : '—', s.profit > 0)}
-      ${kpi('一年股息', div ? money(div, 0) : '—', div && cost ? pct(o.dps / cost) : '—', div > 0)}
-      ${kpi('现价浮盈', hn ? (pnl > 0 ? '+' : '') + planYen(pnl) : '—', hn ? `成本 ${planPx(ha)}` : '未到价', pnl > 0)}
-      ${kpi('已触发', `${hit.length}/${buys.length}`, planPx(px))}
-    </div>
-    ${note ? `<p class="sim-now">${note}</p>` : ''}
-    <div class="box"><div class="sec-h">分批建仓<small>现价到了才算买到</small></div>
-      ${buys.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>触发价</th><th>较现价</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${buys.map((x, i) => row(x, i, px > 0 && px <= x.p, chg(px ? (x.p / px - 1) * 100 : null))).join('')}</tbody></table></div>` : '<div class="empty">还没有买入档</div>'}
-    </div>
-    <div class="box"><div class="sec-h">分批止盈<small>现价到了才算卖出</small></div>
-      ${s.lots.length ? `<div class="tbl-wrap"><table class="sim-tbl"><thead><tr><th>档位</th><th>卖出价</th><th>较成本</th><th>股数</th><th>金额</th><th></th></tr></thead><tbody>${s.lots.map((x, i) => row({ p: x.p, n: x.take }, i, px >= x.p, chg(cost ? (x.p / cost - 1) * 100 : null))).join('')}</tbody></table></div>` : '<div class="empty">先有建仓成本,才能往上排止盈</div>'}
-    </div>`;
-}
-function planTick() { if ($('#plSimDlg')?.open) { planRef(); planOut(); } }
-function planOpen() {
-  const d = $('#plSimDlg'); if (!d) return;
-  d.innerHTML = `<div class="dlg-head"><b>模拟建仓</b><button type="button" class="dlg-x" data-close title="关闭">×</button></div>
-    <p class="dlg-msg">左边填档位,右边看结果。数据只在这台浏览器,不写入持仓。</p>
-    <div class="sim-grid"><div class="box" id="simLeft"></div><div id="simOut"></div></div>`;
-  const g = planCfg();
-  if (g.mode === 'drop' && g.made !== 'drop') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); }
-  if (!planRows(g.sells).length) g.sells = planSellGen(g, planCost(planRows(g.rungs)));
-  planFields(); planOut(); d.showModal();
-}
-function planBind() {
-  const d = $('#plSimDlg'); if (!d || d.dataset.on) return;
-  d.dataset.on = '1';
-  d.addEventListener('input', e => {
-    if (planLock) return;
-    if (e.target.id === 'simQ') return planSearch(e.target.value);
-    if (!e.target.closest('#simLeft')) return;
-    planLive(e.target.id);
-  });
-  d.addEventListener('change', e => { if (planLock || !e.target.closest('#simLeft') || e.target.id === 'simQ') return; planLive(e.target.id); });
-  d.addEventListener('click', e => {
-    const pick = e.target.closest('[data-pick]');
-    const fillSell = g => { g.sells = planSellGen(g, planCost(planRows(g.rungs))); };
-    if (pick) {
-      const g = planSync(); g.k = pick.dataset.pick; g.mode = 'price'; g.rungs = planSys(planStock(), g.shares); fillSell(g); save();
-      planFields(); planOut(); return;
-    }
-    const mode = e.target.closest('[data-mode]');
-    if (mode) {
-      const g = planSync(); g.mode = mode.dataset.mode;
-      if (g.mode === 'drop') { g.made = 'drop'; g.rungs = planDrop(g, planStock()); }
-      else if (!g.rungs.some(x => x.n > 0)) g.rungs = planSys(planStock(), g.shares);
-      save(); planFields(); planOut(); return;
-    }
-    if (e.target.closest('[data-ssys]')) { const g = planSync(); g.mode = 'price'; g.made = 'price'; g.rungs = planSys(planStock(), g.shares); save(); planFields(); planOut(); return; }
-    if (e.target.closest('[data-bdrop]')) { const g = planSync(); g.made = 'drop'; g.rungs = planDrop(g, planStock()); save(); planFields(); planOut(); return; }
-    if (e.target.closest('[data-sgen]')) { const g = planSync(); fillSell(g); save(); planFields(); planOut(); return; }
-    if (e.target.closest('[data-badd]')) {
-      const g = planSync(), last = [...g.rungs].reverse().find(x => x.p > 0), step = Math.max(.5, +g.dropPct || 5) / 100;
-      g.rungs.push({ p: last?.p ? +(last.p * (g.mode === 'drop' ? 1 - step : .95)).toFixed(3) : 0, n: last?.n || 0 });
-      save(); planFields(); planOut(); return;
-    }
-    if (e.target.closest('[data-xadd]')) {
-      const g = planSync(), last = [...g.sells].reverse().find(x => x.p > 0), step = Math.max(.5, +g.sellPct || 10) / 100;
-      const base = g.sellFrom === 'px' ? +g.sellPx : planCost(planRows(g.rungs));
-      const p = last?.p ? last.p * (1 + step) : (base > 0 ? base * (1 + step) : 0);
-      g.sells.push({ p: +(+p).toFixed(3), n: last?.n || 0 });
-      save(); planFields(); planOut(); return;
-    }
-    const delB = e.target.closest('[data-buydel]');
-    if (delB) { const g = planSync(); g.rungs.splice(+delB.dataset.buydel, 1); save(); planFields(); planOut(); return; }
-    const delS = e.target.closest('[data-selldel]');
-    if (delS) { const g = planSync(); g.sells.splice(+delS.dataset.selldel, 1); save(); planFields(); planOut(); }
-  });
-}
+/* 建仓计划由 assets/entry-plan.js 与 entry-ui.js 共用，模拟与实际进度分开。 */
 
-/* 买入时机,只看价格(风险和公司质量在分类里已经判过),按顺序:
+/* 买入时机,只看价格(风险和财务质量在分类里已经判过),按顺序:
    股息率 − 10 年国债 < 2%(国债拉不到时按回退值 1.61%)→ 不适合收息;历史不足 3 年或连续分红不足 5 年 → 只观察;
    综合位置偏高 → 等回落;没到合理买入价 → 等待(差 5% 以内算接近);到了但还在下跌 → 等止跌;适中位置 → 接近;
    否则到合理买入价可建仓,再跌一个月度波动可加仓 */
@@ -5042,12 +4801,12 @@ function poolSignal(o) {
   const P = o.q.price, hotLine = Math.max(.08, o.sm * 1.5);
   if (o.r4 > hotLine) return S2('hot', `近 4 周涨了 ${fp(o.r4)},超过正常波动,别追,等回踩到买入线 ${o.b1.toFixed(2)} 附近`);
   if (o.gap > 0) {
-    const t = P > o.F ? `高于长线合理价 ${o.F.toFixed(2)},等回落到买入线 ${o.b1.toFixed(2)}(还差 ${(o.gap * 100).toFixed(1)}%)`
+    const t = P > o.F ? `高于长线估值参考价 ${o.F.toFixed(2)},等回落到买入线 ${o.b1.toFixed(2)}(还差 ${(o.gap * 100).toFixed(1)}%)`
       : `在长线合理区间,等回踩到买入线 ${o.b1.toFixed(2)}(还差 ${(o.gap * 100).toFixed(1)}%,${o.gap <= o.sm ? '一个月内正常波动就可能碰到' : o.gap <= o.sm * 2 ? '约 1–3 个月' : '要等明显回调'})`;
     return S2(o.gap <= .03 ? 'near' : 'wait', t);
   }
   if (o.trend === 'fall') return S2('fall', '已低于买入线,但股价还在创近期新低、跌势没停,等连续几周不再创新低再买');
-  if (P <= o.b2) return S2('buy2', `跌破第二笔买入价 ${o.b2.toFixed(2)},进入深度便宜区,可以加仓(回测这种位置买入持有一年平均约 19%,约两成亏损)`);
+  if (P <= o.b2) return S2('buy2', `跌破第二笔买入价 ${o.b2.toFixed(2)},进入旧价格参考区，须按已保存计划和剩余预算复核，不据此预测收益`);
   return S2('buy1', P <= o.L ? '进入长线便宜区间,可以分批建仓' : '在长线合理区间、回踩到短线支撑,已低于买入线,可以先小仓位买入');
 }
 const fp = v => (v * 100).toFixed(0) + '%';
@@ -5055,17 +4814,17 @@ const TREND = { up: ['年线上方', 'g'], weak: ['年线下方·跌势放缓', 
 const priceTip = o => [
   `【长线 · 近 5 年】`,
   o.overPay
-    ? `合理价 ${o.F.toFixed(2)}:分红超过利润,只看估值 —— ${o.vName}${o.peCap ? ' 18(周期股上限)' : `中位数 ${o.v50.toFixed(2)}`} × 每股收益 ${o.vBase.toFixed(2)} = ${o.Fv.toFixed(2)}`
-    : `合理价 ${o.F.toFixed(2)}:取较低者 —— 分红 ${o.dps.toFixed(3)} ÷ 股息率中位数 ${pct(o.y50)} = ${o.Fy.toFixed(2)}${o.Fv ? `;${o.vName}${o.peCap ? ' 18(周期股上限)' : `中位数 ${o.v50.toFixed(2)}`} × ${o.vName === '市净率' ? '每股净资产' : '每股收益'} ${o.vBase.toFixed(2)} = ${o.Fv.toFixed(2)}` : ''}`,
+    ? `估值参考价 ${o.F.toFixed(2)}:分红超过利润,只看估值 —— ${o.vName}${o.peCap ? ' 18(周期股上限)' : `中位数 ${o.v50.toFixed(2)}`} × 每股收益 ${o.vBase.toFixed(2)} = ${o.Fv.toFixed(2)}`
+    : `估值参考价 ${o.F.toFixed(2)}:取较低者 —— 分红 ${o.dps.toFixed(3)} ÷ 股息率中位数 ${pct(o.y50)} = ${o.Fy.toFixed(2)}${o.Fv ? `;${o.vName}${o.peCap ? ' 18(周期股上限)' : `中位数 ${o.v50.toFixed(2)}`} × ${o.vName === '市净率' ? '每股净资产' : '每股收益'} ${o.vBase.toFixed(2)} = ${o.Fv.toFixed(2)}` : ''}`,
   `便宜价 ${o.L.toFixed(2)}:取较低者 —— 分红 ÷ 70% 分位股息率 ${pct(o.ty)} = ${o.Ly.toFixed(2)}${o.Lv ? `;${o.vName} 30% 分位 ${o.v30.toFixed(2)} × ${o.vBase.toFixed(2)} = ${o.Lv.toFixed(2)}` : ''}`,
   `【中线 · 近 1 年 · 前复权】区间 ${o.lo52?.toFixed(2)} ~ ${o.hi52?.toFixed(2)},距高点 ${sgn(o.dd, 0)}`,
   `【短线 · 近 1 个月 · 前复权】近 4 周低点 ${o.low4?.toFixed(2)},4 周涨跌 ${sgn(o.r4, 1)},一个月正常波动约 ±${fp(o.sm)}`,
-  `买入线 ${o.b1.toFixed(2)}(现价低于它才考虑买):短线支撑位(近 4 周低点 / 现价回调半个月度波动),夹在便宜价和合理价之间${o.b1Ma ? `;原买入线 ${o.b1Raw.toFixed(2)} 因${tightWhy(o)},收紧到均线 ${o.b1Ma.toFixed(2)} 下方一个月度波动` : ''}`,
+  `买入线 ${o.b1.toFixed(2)}(现价低于它才考虑买):短线支撑位(近 4 周低点 / 现价回调半个月度波动),夹在便宜价和估值参考价之间${o.b1Ma ? `;原买入线 ${o.b1Raw.toFixed(2)} 因${tightWhy(o)},收紧到均线 ${o.b1Ma.toFixed(2)} 下方一个月度波动` : ''}`,
   `第二笔 ${o.b2.toFixed(2)}:第一笔再回调一个月度波动`,
-  o.far ? `现价比合理价贵 ${((o.q.price / o.F - 1) * 100).toFixed(0)}%，短期难回落` : '',
+  o.far ? `现价比估值参考价贵 ${((o.q.price / o.F - 1) * 100).toFixed(0)}%，估值溢价较大` : '',
 ].filter(Boolean).join('\n');
 const posTip = o => [
-  `综合位置:比近几年 ${fp(o.pct)} 的时间便宜`,
+  `综合位置:历史指标综合位置 ${fp(o.pct)}（非独立证据，不代表安全概率）`,
   `· 股息率 ${pct(o.yld)}(近 5 年 ${pct(o.yMin)} ~ ${pct(o.yMax)}),分位 ${fp(o.yp)}`,
   o.vp != null ? `· ${o.vName} ${o.vNow.toFixed(2)}(近 5 年 ${o.vMin.toFixed(2)} ~ ${o.vMax.toFixed(2)}),分位 ${fp(o.vp)}` : '· 估值:年报不足,未计入',
   o.pp != null ? `· 股价 ${o.q.price}(近 3 年 ${o.pMin} ~ ${o.pMax}),分位 ${fp(o.pp)}` : '· 股价:历史不足,未计入',
