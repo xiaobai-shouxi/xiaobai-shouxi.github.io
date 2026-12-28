@@ -44,6 +44,9 @@
   }
   .wrap { max-width: 1480px; margin: 0 auto; min-height: calc(100vh - 52px); display: flex; flex-direction: column; }
   .num { font-variant-numeric: tabular-nums; }
+  /* Auxiliary text must not fall back to the browser's 16px body default. */
+  .sm { font-size: 12px; }
+  .sm:not(button) { color: var(--muted-2); line-height: 1.6; }
 
   /* 顶部品牌区 */
   .brand { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -491,7 +494,7 @@
   .dlg-foot button.run { margin: 0; flex: 2; }
   .dlg-foot button.run.ghost { flex: 1; }
   .dlg-foot button.run.danger { background: linear-gradient(135deg, #f87171, #ef4444); color: #fff; box-shadow: 0 10px 24px rgba(239,68,68,.3); }
-  .dlg-msg { margin: 0; font-size: 14px; line-height: 1.75; color: var(--muted); white-space: pre-line; }
+  .dlg-msg { margin: 0; font-size: 13px; line-height: 1.75; color: var(--muted); white-space: pre-line; }
   .dlg-input { width: 100%; margin-top: 14px; }
   #holdDlgs { --c: 79,140,255; }
   #dlgAdd { width: min(560px, calc(100vw - 32px)); }
@@ -545,7 +548,7 @@
   .pl-mac { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
   .pl-mt { display: block; text-align: left; padding: 13px 15px; border-radius: 14px; border: 1px solid var(--border-soft); background: var(--card-2); color: var(--text); font: inherit; min-width: 0; }
   .pl-mt > span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-2); }
-  .pl-mt b { display: flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 800; margin: 4px 0 3px; }
+  .pl-mt > b { display: flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 800; margin: 4px 0 3px; }
   .pl-mt em { display: block; font-style: normal; font-size: 12px; color: var(--muted-2); }
   .pl-chg { cursor: pointer; transition: border-color .15s ease; }
   .pl-chg:hover, .pl-chg.on { border-color: rgba(var(--c),.55); }
@@ -800,8 +803,9 @@
   .pl-nms { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .pl-nm { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border-soft); background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
   .pl-nm:hover { border-color: rgba(var(--c),.6); }
-  .pl-rules { margin-top: 14px; }
-  .pl-rules summary { cursor: pointer; font-weight: 650; color: var(--muted); }
+  .pl-rules { margin-top: 14px; font-size: 12px; line-height: 1.7; color: var(--muted-2); }
+  .pl-rules summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .pl-rules p b { font-weight: 600; color: var(--muted); }
   .pl-rules p { margin: 8px 0 0; }
   .nav .tab.dot .tab-icon { position: relative; }
   .nav .tab.dot .tab-icon::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px var(--bg); }
@@ -4780,7 +4784,7 @@ function renderPool() {
       ${card('消费 · 分红率 vs 利润', cons.length, cBad, '分红率跳升到 80% 以上且利润下降')}
       ${card('周期 · 利润 vs 股息率', cyc.length, yBad, '累计归母利润同比下降超30%且股息率升高，两者不直接证明因果关系', yTop.length ? `<p class="sm">周期增速观察(年报ROE在自身历史70%分位以上，且最新单季扣非同比增速放缓)划入困境观察,风险解除前只观察参考线，不自动建议新增投入:</p><div class="pl-nms">${nm(yTop)}</div>` : '<p class="sm">未触发周期增速观察规则(年报ROE位置较高且最新单季扣非同比增速放缓)</p>')}
     </div>`;
-  const rules = `<details class="box" style="margin-top:20px"><summary>当前规则与数据口径</summary>
+  const rules = `<details class="box pl-rules" style="margin-top:20px"><summary>当前规则与数据口径</summary>
     <p><b>先核对风险，再看价格，最后按预算执行。</b>保留现有重点关注、观察、困境观察、待验证、有风险分类。重点关注是筛选名单，不等于已完成业务研究或必须买入。</p>
     <p><b>财务评分</b>只概括已取得的财报指标，不覆盖护城河、管理层激励和未来产品表现。缺项及过期数据会限制新增投入提示。同一股价会同时影响股息率、估值与综合位置，这些不是多份独立安全证据。</p>
     <p><b>价格依据</b>采用历史估值与股息率作参考：每股收益和净资产取已公布年报，分红优先取最近可用完整财年。与 TTM 盈利、MRQ 净资产、近12月分红不同，不能混用。高增长不等于盈利可以持续，低分位不等于价格底部。经营现金流覆盖分红也不能替代对必要投入和债务的检查。</p>
