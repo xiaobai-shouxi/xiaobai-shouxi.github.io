@@ -30,6 +30,7 @@ const code = [
   grab('fwdAdj'),
   grab('poolPullback'),
   grab('poolTier'),
+  grab('poolEntryGuard'),
   grab('gambPrice'),
   grab('distressAct'),
   grab('yieldLadder'),
@@ -39,7 +40,7 @@ const code = [
   grab('poolBusiness'),
   'const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);',
 ].join('\n');
-const fns = new Function(`${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness };`)();
+const fns = new Function(`${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness, poolEntryGuard };`)();
 
 const pbBars = prices => prices.map((p, i) => [new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), p + .05, p - .05, p]);
 const pbRun = (rows, evs = [], live = false, today = rows.at(-1)[0]) => fns.poolPullback(rows, evs, today, live);
@@ -213,4 +214,31 @@ test('网格只在重点关注到买入价或困境观察到博弈线时出现',
   assert.equal(fns.gridOn({ cl: { c: 'k' }, q: { price: 8.8 }, gamb: 7.98, b1: 8.2 }), false);
   assert.equal(fns.gridOn({ cl: { c: 'r' }, q: { price: 5 }, b1: 8, gamb: 7 }), false);
   assert.equal(fns.gridOn({ cl: { c: 'd' }, q: { price: 5 }, b1: 8 }), false);
+});
+
+
+// 回归输入是构造数据,不代表中国联通的实际一年行情或建议交易价格。
+const entryFixture = extra => ({ t: 'stable', b1: 4.606, hi52: 4.5, ma52: 4.2, ma13: 4.1, sm: .055, q: { price: 4.28 }, sgS: false, sgD: false, sgP: null, ...extra });
+test('稳定行业的买入线超过一年高点也会收紧,不再因行业豁免', () => {
+  const o = entryFixture(), g = fns.poolEntryGuard(o);
+  assert.equal(g.high, true); assert.equal(g.tight, true);
+  assert.ok(g.cap < o.hi52); assert.ok(g.cap < o.q.price);
+  assert.ok(Math.abs(g.cap - 4.2 * .945) < 1e-12);
+  assert.ok(o.q.price > g.cap * (1 - o.sm)); // 本例不再错误触发第二笔。
+});
+test('买入线未超过一年高点时,稳定行业保留原规则', () => {
+  const g = fns.poolEntryGuard(entryFixture({ hi52: 5, sgP: { npy: -10 }, sgD: true, sgS: true }));
+  assert.equal(g.high, false); assert.equal(g.tight, false); assert.equal(g.cap, null);
+});
+test('银行原有下跌与利润组合规则保留,年内高点检查不受行业限制', () => {
+  assert.equal(fns.poolEntryGuard(entryFixture({ t: 'fin', hi52: 5, sgP: { npy: -10 }, sgD: true })).tight, true);
+  assert.equal(fns.poolEntryGuard(entryFixture({ t: 'fin', hi52: 5, sgD: true })).tight, false);
+  assert.equal(fns.poolEntryGuard(entryFixture({ t: 'fin' })).high, true);
+});
+test('下方运行取更低均线,缺乏高点数据时不虚构脱节信号', () => {
+  const g = fns.poolEntryGuard(entryFixture({ q: { price: 4 } }));
+  assert.equal(g.ma, 4.1); assert.ok(Math.abs(g.cap - 4.1 * .945) < 1e-12);
+  assert.equal(fns.poolEntryGuard(entryFixture({ hi52: undefined })).high, false);
+  assert.equal(fns.poolEntryGuard(entryFixture({ ma52: undefined })).cap, null);
+  assert.equal(fns.poolEntryGuard(entryFixture({ sm: 1.2 })).cap, null);
 });
