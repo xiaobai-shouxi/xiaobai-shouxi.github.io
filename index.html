@@ -4268,7 +4268,7 @@ function poolQuality(o, fin, dg5, pr) {
   return { s: parts.reduce((x, p) => x + p.s, 0) / parts.reduce((x, p) => x + p.max, 0) * 100, parts, low: parts.length < expect };
 }
 const qGrade = s => s >= 80 ? ['qa', '优秀'] : s >= 65 ? ['qb', '良好'] : s >= 50 ? ['qc', '一般'] : ['qd', '偏弱'];
-const tightWhy = o => [o.sgH && `原买入线高于近一年最高周收盘价 ${px(o.hi52)}(前复权),长线估值锚与近期价格脱节`, o.sgS && '现价比买入线低一个半月度波动以上,四档会一次跌穿', o.sgD && '还在下跌通道(13 周均线低于 52 周,现价在 13 周均线下方)', o.sgP && `最新${o.sgP.nm || '季报'}利润同比 ${o.sgP.npy.toFixed(1)}%`].filter(Boolean).join(';') || '还在创近期新低';
+const tightWhy = o => [o.sgH && `原买入线高于近一年最高周收盘价 ¥${o.hi52.toFixed(o.hi52 < 10 ? 3 : 2)}(前复权),长线估值锚与近期价格脱节`, o.sgS && '现价比买入线低一个半月度波动以上,四档会一次跌穿', o.sgD && '还在下跌通道(13 周均线低于 52 周,现价在 13 周均线下方)', o.sgP && `最新${o.sgP.nm || '季报'}利润同比 ${o.sgP.npy.toFixed(1)}%`].filter(Boolean).join(';') || '还在创近期新低';
 /* 什么时候可以持有:先看风险和财务质量,再按离买入价的距离和这只股票自己的月度波动估一个大概时间(概率,不是预测) */
 function poolAct(o) {
   const A = (a, t, d = '') => ({ a, t, d }), d = o.sig.t;
