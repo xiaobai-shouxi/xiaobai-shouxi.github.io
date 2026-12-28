@@ -32,6 +32,6 @@ test('其他收紧原因和无原因回退均可独立渲染', () => {
   const why = ctx.renderWhy({ sgS: true, sgD: true, sgP: { nm: '三季报', npy: -12 } });
   assert.match(why, /四档会一次跌穿/);
   assert.match(why, /下跌通道/);
-  assert.match(why, /三季报利润同比 -12\.0%/);
+  assert.match(why, /三季报累计归母利润同比 -12\.0%/);
   assert.equal(ctx.renderWhy({}), '还在创近期新低');
 });

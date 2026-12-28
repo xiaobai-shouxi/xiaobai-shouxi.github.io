@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+const QuarterFinance = createRequire(import.meta.url)('./assets/quarter-finance.js');
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,7 +42,7 @@ const code = [
   grab('poolBusiness'),
   'const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);',
 ].join('\n');
-const fns = new Function(`${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness, poolEntryGuard };`)();
+const fns = new Function('QuarterFinance', `${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness, poolEntryGuard };`)(QuarterFinance);
 
 const pbBars = prices => prices.map((p, i) => [new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), p + .05, p - .05, p]);
 const pbRun = (rows, evs = [], live = false, today = rows.at(-1)[0]) => fns.poolPullback(rows, evs, today, live);
@@ -82,49 +84,39 @@ test('缺历史、旧日线和平收不会冒充有效回调信号', () => {
   const flat = pbRun(rows); assert.equal(flat.streak, 0); assert.equal(flat.stage, 'high');
 });
 
-const bizFin = (q = {}) => ({ qs: [{ d: TODAY, y: TODAY.slice(0, 4), nm: '最新季报', kf: 100, kfy: 35.64, npy: -30.29, revy: 14.06, ...q }] });
-test('业务摘要区分扣非增长和归母下滑,不改变原有结论', () => {
-  const o = { code: 'test', t: 'cyc', cfT: 2, cl: { c: 'y' } }, before = structuredClone(o);
-  const b = fns.poolBusiness(o, bizFin());
-  assert.equal(b.tags[0].t, '扣非高增长');
-  assert.match(b.tags[0].tip, /归母净利润同比 -30.3%/);
-  assert.deepEqual(o, before);
-  assert.ok(b.tags.length <= 3);
+const reportFixture = JSON.parse(readFileSync(new URL('./test-fixtures/603444.SH-quarters.json', import.meta.url), 'utf8'));
+const bizFin = (q = {}) => ({ quarterVersion: QuarterFinance.VERSION, reports: QuarterFinance.normalize(reportFixture), qs: [{ d: '2026-09-30', y: '2026', nm: '2026三季报', ...q }] });
+const bizAt = new Function('QuarterFinance', code.replace(`const TODAY = ${JSON.stringify(TODAY)};`, 'const TODAY = "2026-12-28";') + '\nreturn poolBusiness;')(QuarterFinance);
+test('业务摘要优先揭示累计增长与单季下滑，不改变原有对象', () => {
+  const o = { code: 'test', cfT: 2 }, before = structuredClone(o), b = bizAt(o,bizFin());
+  assert.equal(b.tags[0].t, '单季扣非承压'); assert.equal(b.tags[1].t, '累计与单季背离');
+  assert.match(b.tags[0].tip, /-14.98%/); assert.match(b.tags[0].tip, /前三季度累计/);
+  assert.deepEqual(o,before); assert.ok(b.tags.length<=3);
 });
-test('现金流风险不会被高增长和业务亮点挤掉', () => {
-  const b = fns.poolBusiness({ code: '002746', t: 'cyc', cfT: .54, yld: .05 }, bizFin());
-  assert.equal(b.tags[1].t, '现金流偏弱');
-  assert.equal(b.tags[1].warn, true);
+test('现金流风险不会被业务亮点挤掉', () => {
+  const b=bizAt({code:'002746',cfT:.54},bizFin());
+  assert.ok(b.tags.some(x=>x.t==='现金流偏弱'&&x.warn));
 });
-test('没有扣非同比时只概括归母,不编造主业增长', () => {
-  const b = fns.poolBusiness({ code: 'test' }, bizFin({ kfy: null, npy: 30 }));
-  assert.equal(b.tags[0].t, '归母高增长');
-  assert.match(b.tags[0].tip, /缺少扣非增长数据/);
-});
-test('亏损和扭亏不会被百分比包装成高增长', () => {
-  assert.equal(fns.poolBusiness({}, bizFin({ kf: -100, kfy: 50 })).tags[0].t, '扣非亏损');
-  const f = bizFin();
-  f.qs.push({ d: (+f.qs[0].y - 1) + TODAY.slice(4), kf: -10 });
-  assert.equal(fns.poolBusiness({}, f).tags[0].t, '扣非扭亏');
+test('旧缓存或缺少单季资料不再概括为高增长', () => {
+  const b=bizAt({}, {qs:[{d:'2026-09-30',kfy:35}]});
+  assert.equal(b.tags[0].t,'单季资料待核实');
 });
 test('旧报告期的人工业务解释不沿用到新财报', () => {
-  const b = fns.poolBusiness({ code: '002299' }, bizFin({ d: TODAY === '2026-09-30' ? '2026-10-01' : TODAY }));
-  assert.ok(!b.tags.some(x => x.t === '深加工放量' || x.t === '种源降本'));
-  assert.equal(b.url, '');
+  const b=bizAt({code:'002299'},bizFin({d:'2026-06-30'}));
+  assert.ok(!b.tags.some(x=>x.t==='深加工放量'||x.t==='种源降本')); assert.equal(b.url,'');
 });
 test('缺财报和过期财报不生成当前经营判断', () => {
-  assert.equal(fns.poolBusiness({}, null).tags[0].t, '财报待补齐');
-  assert.equal(fns.poolBusiness({}, bizFin({ d: '2000-01-01' })).tags[0].t, '财报待更新');
+  assert.equal(bizAt({},null).tags[0].t,'财报待补齐');
+  assert.equal(bizAt({},bizFin({d:'2000-01-01'})).tags[0].t,'财报待更新');
 });
 test('金融股不使用普通企业的现金流覆盖标签', () => {
-  const b = fns.poolBusiness({ t: 'fin', cfT: .1 }, bizFin());
-  assert.ok(!b.tags.some(x => /现金/.test(x.t)));
+  const b=bizAt({t:'fin',cfT:.1},bizFin());assert.ok(!b.tags.some(x=>/现金/.test(x.t)));
 });
-test('圣农同报告期显示经核实的业务原因和来源', () => {
-  const at = new Function(code.replace(`const TODAY = ${JSON.stringify(TODAY)};`, 'const TODAY = "2026-12-28";') + '\nreturn poolBusiness;')();
-  const b = at({ code: '002299', t: 'cyc', cfT: 4.85 }, bizFin({ d: '2026-09-30', y: '2026' }));
-  assert.deepEqual(b.tags.map(x => x.t), ['扣非高增长', '深加工放量', '种源降本']);
-  assert.match(b.url, /^https:\/\/static\.cninfo\.com\.cn\//);
+test('圣农显示累计归母下滑与单季恢复增长，原公告来源保留', () => {
+  const rows=JSON.parse(readFileSync(new URL('./test-fixtures/002299.SZ-quarters.json',import.meta.url),'utf8'));
+  const f={...bizFin(),reports:QuarterFinance.normalize(rows)}, b=bizAt({code:'002299'},f);
+  assert.deepEqual(b.tags.map(x=>x.t),['单季扣非增长','单季归母恢复增长','深加工放量']);
+  assert.match(b.url,/^https:\/\/static\.cninfo\.com\.cn\//);
 });
 
 test('送转股数按每 10 股折成比例', () => {

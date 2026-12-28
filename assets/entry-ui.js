@@ -14,10 +14,11 @@ function entryHeldCost(k, account) {
 }
 function entryContext(o, account = entryAccount()) {
   const e = o.evidence || {}, blockers = [];
+  if (quarterBlocked(o)) blockers.push('经营待复核：' + o.quarter.reasons[0]);
   if (!o.cl?.c || o.cl.c === 'd') blockers.push('关键数据尚未核实');
   if (o.cl?.c === 'r') blockers.push('风险项未解除，暂停新增投入');
   if (o.cl?.c === 'k') blockers.push('困境观察仅展示计划，不自动提示新增投入');
-  if (!(o.qual?.s >= 65)) blockers.push('财务质量未达现有门槛或缺失');
+  if (!(o.qual?.s >= 65)) blockers.push('财务评分未达现有门槛或缺失');
   if (o.qual?.low) blockers.push('财务评分缺项，先补齐数据');
   if (!e.report || daysBetween(e.report, TODAY) > 200) blockers.push('财报缺失或过期');
   if (!(o.q?.t > 0) || Date.now() - o.q.t > 7 * 864e5) blockers.push('行情时间缺失或过期');
@@ -54,11 +55,21 @@ function entryStatus(o, account = entryAccount()) {
   if (p && !(p.lotConfirmed || EntryPlan.boardLot(o.k))) stock.blockers.push('该品种交易单位需核实后再计算数量');
   return { ...EntryPlan.state(p, stock), plan: p, account };
 }
-function entryAction(o, base) {
+function entryAction(o, base, account = entryAccount()) {
   if (['r', 'd', 'k'].includes(o.cl?.c) || !o.cl?.c) return o.cl?.c === 'k' ? { a: 'distress', t: '风险未解除 · 先复核业务', d: '保留博弈线作观察，不自动建议新增投入。' } : base;
-  const x = entryStatus(o);
-  if (!x.saved) return ['buy', 'probe'].includes(base.a) ? { a: 'near', t: '达到参考区 · 先设建仓计划', d: '先确定单只总预算，再按统一计划计算各档金额。价格触及不代表已经成交。' } : base;
-  if (x.reasons.length) return { a: 'wait', t: x.reasons[0], d: x.reasons.join('；') };
+  const x = entryStatus(o, account);
+  if (quarterBlocked(o)) return { a: 'wait', label: '经营待复核', t: o.quarter.reasons[0], d: '暂停新增投入提示。' + o.quarter.reasons.slice(1).join('；') };
+  if (!x.saved) {
+    const reasons = [...entryContext(o, account).blockers, ...entryLimitReasons(o, account)];
+    if (reasons.length) return { a: 'wait', t: reasons[0], d: [...new Set(reasons)].slice(1).join('；') };
+    if (['buy', 'probe'].includes(base.a) && o.b1 > 0 && o.q?.price > 0 && o.q.price <= o.b1) return {
+      a: 'zone', t: '价格已到参考区 · 未设建仓计划',
+      d: '先设单只总预算，再复核分档条件。参考区依据模型测算，不代表价格底部或成交。',
+    };
+    if (base.a === 'near' && !(o.q?.price > o.b1)) return { a: 'wait', t: base.t, d: base.d };
+    return base;
+  }
+  if (x.reasons.length) return { a: 'wait', t: x.reasons[0], d: x.reasons.slice(1).join('；') };
   if (x.ready) return { a: x.plan.mode === 'confirm' ? 'probe' : 'buy', t: `计划条件满足 · 本档最多 ${x.next.quantity} 股`, d: `含费用预留约 ${money(x.next.estimated)}，剩余可用额度 ${money(x.remaining)}。仍需按实际成交登记，不是自动下单。` };
   return { a: 'wait', t: x.next ? x.conditionText : '本轮档位已完成 · 保留余款', d: `剩余可用额度 ${money(x.remaining)}，不会因继续下跌自动扩大预算。` };
 }
@@ -79,7 +90,7 @@ async function entryEnsureStock(k, force = false) {
   if (!k || entryRefreshing.has(k) || typeof poolFin !== 'function') return;
   await pcReady;
   const now = Date.now(), stale = (x, days) => force || !x || now - x.t > days * 864e5;
-  if (!stale(C.divs[k],3) && !stale(PC.f[k],7) && !stale(PC.k[k],3) && !stale(PC.day[k],1)) return;
+  if (!stale(C.divs[k],3) && PC.f[k]?.v?.quarterVersion === QuarterFinance.VERSION && !stale(PC.f[k],7) && !stale(PC.k[k],3) && !stale(PC.day[k],1)) return;
   entryRefreshing.add(k); entryRefreshNotes.set(k,'正在优先补齐本股资料，不必等待全池加载完成');
   if (entryDraft?.k === k) entryModalOut();
   let misses = 0;
@@ -87,7 +98,7 @@ async function entryEnsureStock(k, force = false) {
   const [mk, code] = k.split(':');
   await attempt(async () => { if (!C.quotes[k] || force) await fetchQuotes([k]); });
   await attempt(async () => { if (stale(C.divs[k],3)) C.divs[k] = {t:Date.now(),list:await fetchDivs(mk,code)}; });
-  await attempt(async () => { if (stale(PC.f[k],7)) { const v=await poolFin(code); if(!v)throw Error(); PC.f[k]={t:Date.now(),v}; } });
+  await attempt(async () => { if (stale(PC.f[k],7) || PC.f[k]?.v?.quarterVersion !== QuarterFinance.VERSION) { const v=await poolFin(code); if(!v)throw Error(); PC.f[k]={t:Date.now(),v}; } });
   await attempt(async () => { if (stale(PC.k[k],3)) { const d=await poolKline(k,270); if(!d.length)throw Error(); PC.k[k]={t:Date.now(),d}; } });
   await attempt(async () => { if (stale(PC.day[k],1)) { const d=await klDay(k,180); if(d.length<10)throw Error(); PC.day[k]={t:Date.now(),v:3,d:d.slice(-60),swing:d.slice(-160)}; } });
   saveCache(); pcSave(); entryRefreshing.delete(k);
@@ -120,7 +131,7 @@ function entryModalFields() {
     <label for="epPrior">计划开始前已有投入（元）</label><input id="epPrior" type="number" min="0" step="0.01" value="${d.priorSpend || 0}">
     <p class="sm">首次按该账户现有持仓成本预填，请核对；保存后不自动变动；登记有误可在更新版本时修正。本计划的成交登记独立保存，不自动写入或同步持仓。</p>
     <label for="epStrategy">分档依据</label>${o && EntryPlan.mode(entryContext(o)) === 'confirm' ? `<select id="epStrategy" disabled><option value="${d.strategy}">确认式计划 · 试探1份，再确认加2/3份</option></select><p class="sm">当前确认条件优先，不用纯价格阶梯替代；确认加仓的报价只是价格上限。</p>` : `<select id="epStrategy"><option value="value"${d.strategy === 'value' ? ' selected' : ''}>估值折扣试算 · 累计15/40/70/100%</option><option value="volatility"${d.strategy === 'volatility' ? ' selected' : ''}>原波动分档对照 · 1/1/2/2份</option></select>`}
-    <details class="ep-limits"><summary>分档与交易设置</summary><label for="epStep">每档追加参考价值折扣（百分点）</label><input id="epStep" type="number" min="1" max="20" step="1" value="${d.step * 100}">
+    <details class="ep-limits"><summary>分档与交易设置</summary><label for="epStep">每档追加参考估值折扣（百分点）</label><input id="epStep" type="number" min="1" max="20" step="1" value="${d.step * 100}">
     <p class="sm">${o?.conf || o?.cl.c === 'k' ? '当前需要收盘确认：统一使用试探1份、后续站回均线加2/3份，不用纯价格梯级替代。' : '估值折扣是试算假设，不是最优参数；历史估值不等于可实现的内在价值。'}</p>
     <div class="row"><div><label for="epReserve">费用预留（%）</label><input id="epReserve" type="number" min="0" max="10" step="0.1" value="${d.reserve * 100}"></div><div><label for="epLot">交易单位（股）</label><input id="epLot" type="number" min="1" step="1" value="${d.lot}"></div></div>
     <p class="sm">${o && !EntryPlan.boardLot(o.k) ? '该品种未自动核实交易单位，请按券商规则填写后保存。' : '按交易单位向下取整，未能投入的零头保留为现金。费用预留不是实际费率。'}</p>
@@ -152,7 +163,7 @@ function entryModalOut() {
     ${candidate?.factor < 1 ? `<p class="sm">该类型可用额度为总预算的 ${Math.round(candidate.factor*100)}%，即 ${money(x.cap,0)}；其余不自动投入。</p>` : ''}
     <div class="ep-stages">${x.rows.map(r => { cumulative += r.weight; return `<article class="ep-stage${r.complete ? ' is-done' : ''}"><div><span>${esc(r.label)}</span><b>${planPx(r.price)}</b><small>${r.condition === 'price' ? '参考限价' : '确认加仓的价格上限'}</small></div><div><span>累计 ${Math.round(cumulative*100)}%</span><b>${money(r.target,0)}</b><small>本档额度</small></div><p>${r.complete ? '本档已登记，余款不足一手' : r.own.length ? '部分成交' : r.reached ? '价格触及，未登记成交' : '等待计划条件'} · 已登记 ${money(r.spent,0)}</p></article>`; }).join('')}</div>
     <p class="sm">试算与已保存计划分开：上方修改需保存后才影响股票池和持仓提醒。只有登记真实成交才扣减额度；出售不会自动恢复本轮买入预算。以上金额含费用预算，不保证收益。</p>
-    <div class="ep-source"><b>价格依据</b><p>参考估值 ${planPx(o.F)}，首档 ${planPx(stock.line)}。${EntryPlan.mode(stock) === 'confirm' ? '当前采用真实成交后收盘确认，加仓价不高于参考线上方一个月度波动' : entryDraft.strategy === 'value' ? `其后每档追加参考价值的 ${(entryDraft.step*100).toFixed(0)} 个百分点折扣` : '原分档每次增加半个月度波动折扣'}。假设盈利或分红变化时，需要重新复核；不把历史低分位当作底部。</p><p>财务分只覆盖财报指标；经营竞争、管理层与产品依赖需要独立资料，系统不据此声称已完成研究。</p></div>
+    <div class="ep-source"><b>价格依据</b><p>参考估值 ${planPx(o.F)}，首档 ${planPx(stock.line)}。${EntryPlan.mode(stock) === 'confirm' ? '当前采用真实成交后收盘确认，加仓价不高于参考线上方一个月度波动' : entryDraft.strategy === 'value' ? `其后每档追加参考估值的 ${(entryDraft.step*100).toFixed(0)} 个百分点折扣` : '原分档每次增加半个月度波动折扣'}。假设盈利或分红变化时，需要重新复核；不把历史低分位当作底部。</p><p>财务分只覆盖财报指标；经营竞争、管理层与产品依赖需要独立资料，系统不据此声称已完成研究。</p></div>
     ${p ? `<details class="ep-fill"><summary>登记已发生的真实买入</summary><p class="sm">只记本计划进度，不自动更改持仓，不是下单。超预算成交如实记录，并停止后续新增提示。</p><div class="row"><div><label for="epFillStage">所属档位</label><select id="epFillStage">${p.rows.map(r=>`<option value="${r.id}"${saved.next?.id===r.id?' selected':''}>${esc(r.label)}</option>`).join('')}</select></div><div><label for="epFillDate">实际日期</label><input id="epFillDate" type="date" max="${TODAY}" value="${TODAY}"></div></div><div class="row"><div><label for="epFillPrice">实际成交价</label><input id="epFillPrice" type="number" min="0" step="0.001"></div><div><label for="epFillQty">实际股数</label><input id="epFillQty" type="number" min="1" step="1"></div></div><div class="row"><div><label for="epFillFee">实际费用（元）</label><input id="epFillFee" type="number" min="0" step="0.01" value="0"></div><div><label for="epFillRef">成交编号（可选）</label><input id="epFillRef" placeholder="用于避免重复登记"></div></div><button class="run sm ghost" type="button" data-entry-fill>登记真实成交</button></details>
     <div class="ep-ledger"><b>已登记成交 · ${p.fills.length}笔</b>${p.fills.map(f => `<div><span>${esc(f.date)} · ${esc(f.stage)} · ${f.quantity}股 × ${planPx(f.price)} · 费用${money(f.fee)}</span><button class="link-btn" data-entry-undo="${esc(f.id)}" type="button">撤销登记</button></div>`).join('') || '<p class="sm">尚无真实成交登记，历史价格触及不会计入。</p>'}</div>` : ''}
     <p class="sm">${entryDraft.capital > 0 ? '保存时按账户与同分类行业的持仓成本、计划预留额度核对约束。' : '尚未配置账户资金上限；目前只能检查该股计划额度。'}</p>`;
@@ -215,4 +226,32 @@ function planBind() {
       const p=entryStored(entryDraft.k,entryDraft.account);p.fills=p.fills.filter(f=>f.id!==undo.dataset.entryUndo);save();renderAll();if($('#plBody'))renderPool();entryModalOut();
     }
   });
+}
+
+// Acknowledgement is scoped to an exact report-data snapshot, never to a price or plan edit.
+function quarterBlocked(o) {
+  const q = o.quarter;
+  return !!(q?.reasons.length && (!q.ready || !QuarterFinance.reviewValid(S.quarterReviews?.[o.k], q)));
+}
+function quarterReviewHtml(o) {
+  const q = o.quarter;
+  if (!q?.latest) return '<div class="pl-kv"><span>单季口径</span><span class="sm">单季资料待补齐，暂不生成新增投入提示。</span></div>';
+  const review = S.quarterReviews?.[o.k], valid = QuarterFinance.reviewValid(review, q);
+  return `<div class="pl-kv"><span>经营复核</span><span class="sm">${esc(q.reasons.length ? q.reasons.join('；') : '未触发当前单季异常规则，不代表经营风险已查清')}${q.reasons.length && q.ready ? valid ? `<br>已记录本期复核：${esc(review.note)} <a href="${esc(review.source)}" target="_blank" rel="noopener noreferrer">查看依据 ↗</a> · ${esc(review.date)} <button class="link-btn" type="button" data-quarter-review="${o.k}">重新复核</button>` : `<br><button class="link-btn" type="button" data-quarter-review="${o.k}">记录本期经营复核 →</button>` : ''}</span></div>`;
+}
+async function quarterReviewOpen(k) {
+  const o = poolCalc(k), q = o.quarter;
+  if (!q?.ready) return toast('先补齐并核对单季数据，不能用手工确认代替缺失数据');
+  const token = q.token;
+  const source = await xbAsk({title:'本期经营复核 · 公告依据',msg:q.reasons.join('；') + '。请先阅读原始公告，粘贴本报告期的 HTTPS 公告链接。此记录不改变亏损等独立风险限制。',input:'',placeholder:'https://…',ok:'下一步'});
+  if (source == null) return;
+  let u; try { u = new URL(source.trim()); } catch { return toast('请输入有效的 HTTPS 公告链接'); }
+  if (u.protocol !== 'https:' || u.username || u.password) return toast('请输入有效的 HTTPS 公告链接');
+  const note = await xbAsk({title:'本期经营复核 · 结论',msg:'说明单季变化的原因，以及为何仍保留原投资依据。记录后仅解除本期经营观察暂停，预算、财报更新和独立风险仍需通过。不是系统认定可以买。',input:'',placeholder:'填写核实的原因与保留原投资依据的理由',ok:'保存复核记录'});
+  if (note == null) return;
+  if (note.trim().length < 10) return toast('请填写至少10个字的复核依据');
+  const current = poolCalc(k).quarter;
+  if (current?.token !== token) return toast('财报数据已变化，请重新复核');
+  S.quarterReviews ||= {}; S.quarterReviews[k] = {token,source:u.href,note:note.trim(),date:TODAY};
+  save(); renderPool(); renderAll();
 }
