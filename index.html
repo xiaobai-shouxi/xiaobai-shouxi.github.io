@@ -769,6 +769,26 @@
   .pl-ck li.na::before { content: "–"; color: var(--muted-2); }
   .pl-kv { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 13px; }
   .pl-kv > span:first-child { color: var(--muted-2); }
+  .pl-biz { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .pl-biz b { padding: 2px 8px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--card-2); color: var(--text); font-size: 12px; font-weight: 600; line-height: 20px; cursor: help; }
+  .pl-biz b.warn { color: #fca5a5; border-color: rgba(248,113,113,.2); }
+  .pl-biz small, .pl-biz a { color: var(--muted-2); font-size: 11px; }
+  .pl-biz a { text-decoration: none; }
+  .pl-biz a:hover { color: var(--text); text-decoration: underline; }
+  .pl-pb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+  .pl-pb-tools > b { margin-right: 4px; font-size: 13px; }
+  .pl-pb-tools select { margin-left: auto; width: auto; font-size: 12px; }
+  .pl-pb-tools small { flex-basis: 100%; color: var(--muted-2); font-size: 12px; }
+  .pl-pb-cell { min-width: 190px; text-align: left !important; }
+  .pl-pb-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
+  .pl-pb-title.pb-up { color: #6ee7b7; } .pl-pb-title.pb-weak { color: #fca5a5; }
+  .pl-pb-meta { margin-top: 5px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .pl-pb-date { display: block; margin-top: 4px; color: var(--muted-2); font-size: 11px; }
+  .pl-pb-spark { display: block; width: 160px; height: 28px; margin-top: 5px; color: var(--muted-2); }
+  .pl-pb-spark.pb-up { color: #6ee7b7; } .pl-pb-spark.pb-weak { color: #fca5a5; }
+  .pl-pb-detail { display: grid; gap: 5px; line-height: 1.5; }
+  .pl-pb-metrics { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 640px) { .pl-pb-tools select { margin-left: 0; } .pl-pb-tools { gap: 6px; } }
   .pl-kv .pl-bar { display: inline-block; width: 110px; vertical-align: middle; }
   .pl-cat { padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border-soft); background: var(--card-2); }
   .pl-cat.bad { border-color: rgba(248,113,113,.38); }
@@ -3664,6 +3684,7 @@ async function poolFin(code) {
     d: dd(z.REPORT_DATE), y: dd(z.REPORT_DATE).slice(0, 4), ann: z.REPORT_TYPE === '年报', nm: z.REPORT_DATE_NAME || periodName(z.REPORT_DATE), n: dd(z.NOTICE_DATE) || addDays(dd(z.REPORT_DATE), 120),
     eps: num(z.EPSJB), bps: num(z.BPS), cf: num(z.MGJYXJJE), roe: num(z.ROEJQ), kf: num(z.KCFJCXSYJLR), npy: num(z.PARENTNETPROFITTZ), npl: num(z.NONPERLOAN), cov: num(z.BLDKBBL),
     gm: num(z.XSMLL), jl: num(z.XSJLL), dr: num(z.ZCFZL), ld: num(z.LD),
+    kfy: num(z.KCFJCXSYJLRTZ), revy: num(z.TOTALOPERATEREVETZ),
   }));
   const ys = qs.filter(z => z.ann).reverse(), x = ys[ys.length - 1];
   return { fin: /银行|保险|证券/.test(rows[0].ORG_TYPE || ''), y: x?.y, eps: x?.eps, cf: x?.cf, roe: x?.roe, ys, qs: qs.slice(0, 8) };
@@ -3736,9 +3757,9 @@ async function poolRefresh(manual) {
   const needD = keys.filter(k => (!C.divs[k] || now - C.divs[k].t > PL_TTL.d) && ok(k, 'd'));
   const needK = keys.filter(k => (!PC.k[k] || now - PC.k[k].t > PL_TTL.k) && ok(k, 'k'));
   const needL = keys.filter(k => (!PC.m[k] || now - PC.m[k].t > PL_TTL.m) && ok(k, 'm'));
-  const needF = keys.filter(k => (!PC.f[k] || now - PC.f[k].t > PL_TTL.f || (PC.f[k].v && !('d' in (PC.f[k].v.qs?.[0] || {})))) && ok(k, 'f'));
+  const needF = keys.filter(k => (!PC.f[k] || now - PC.f[k].t > PL_TTL.f || (PC.f[k].v && !('kfy' in (PC.f[k].v.qs?.[0] || {})))) && ok(k, 'f'));
   const dayTtl = aOpen() ? 12 * 36e5 : 24 * 36e5;
-  const needA = keys.filter(k => (!PC.day[k] || PC.day[k].v !== 2 || now - PC.day[k].t > dayTtl) && ok(k, 'a'));
+  const needA = keys.filter(k => (!PC.day[k] || PC.day[k].v !== 3 || now - PC.day[k].t > dayTtl) && ok(k, 'a'));
   if (!manual && now - (PC.cool || 0) < 10 * 6e4) return renderPool();
   if (!needQ && !needM && !needR && !needD.length && !needK.length && !needL.length && !needF.length && !needA.length) { if (manual) toast(aOpen() ? '数据已是最新' : '数据已是最新 · 现在不是交易时间'); poolT = now; return renderPool(); }
   poolBusy = true;
@@ -3775,9 +3796,9 @@ async function poolRefresh(manual) {
     });
     stop += await poolRun(needA, async k => {
       tick();
-      const d = await klDay(k, 70);
+      const d = await klDay(k, 180);
       if (d.length < 10) return miss(k, 'a');
-      PC.day[k] = { t: Date.now(), v: 2, d: d.slice(-60) };
+      PC.day[k] = { t: Date.now(), v: 3, d: d.slice(-60), swing: d.slice(-160) };
       return true;
     });
     saveCache(); pcSave(); poolT = Date.now();
@@ -3818,6 +3839,29 @@ function fwdAdj(bars, events) {
   }
   const last = c || 1;
   return A.map(v => v / last);
+}
+/* 趋势回调仅作观察,不改变分类、估值或买入结论。以已完成日线统计;
+   前复权排除现金除息和送转的机械缺口,盘中当日不加入连跌天数。
+   中期上行 = 收盘≥60日均线、20日均线≥60日均线、60日均线较5日前上升。
+   初步企稳 = 前段回落后收涨且日内低点不再降低,仅描述一个交易日的变化。 */
+function poolPullback(bars, events, today, live) {
+  const rows = [...new Map((bars || []).filter(b => b[0] <= today && !(live && b[0] === today) && b.slice(1, 4).every(v => Number.isFinite(v) && v > 0) && b[1] >= b[2]).map(b => [b[0], b])).values()].sort((a, b) => a[0].localeCompare(b[0]));
+  if (rows.length < 21) return null;
+  const cs = fwdAdj(rows.map(b => [b[0], b[3]]), (events || []).filter(e => e.ex <= rows.at(-1)[0]));
+  const n = cs.length, last = cs[n - 1], prev = cs[n - 2], mean = xs => xs.reduce((s, v) => s + v, 0) / xs.length;
+  const eq = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 1e-7;
+  let streak = 0;
+  for (let i = n - 1; i > 0 && cs[i] < cs[i - 1] && !eq(cs[i], cs[i - 1]); i--) streak++;
+  const r5 = last / cs[n - 6] - 1, peak = Math.max(...cs.slice(-20)), dd = last / peak - 1;
+  const ma20 = mean(cs.slice(-20)), ma60 = n >= 65 ? mean(cs.slice(-60)) : null, ma60Prev = n >= 65 ? mean(cs.slice(-65, -5)) : null;
+  const trend = ma60 == null ? 'short' : last >= ma60 && ma20 >= ma60 && ma60 > ma60Prev ? 'up' : last < ma60 && ma20 < ma60 && ma60 < ma60Prev ? 'weak' : 'range';
+  const lo = i => rows[i][2] * cs[i] / rows[i][3];
+  const priorFall = cs[n - 2] < cs[n - 3] || cs[n - 2] < cs[n - 7];
+  const steady = dd <= -.01 && last > prev && !eq(last, prev) && (lo(n - 1) >= lo(n - 2) || eq(lo(n - 1), lo(n - 2))) && priorFall;
+  const stage = trend === 'weak' ? 'weak' : steady ? 'steady' : last < prev && !eq(last, prev) ? 'pull' : dd <= -.01 && last > prev ? 'rebound' : eq(last, peak) ? 'high' : 'range';
+  const labels = { weak: '中期趋势走弱', steady: '回调后初步企稳', pull: trend === 'up' ? '上升趋势内回调' : '震荡回落', rebound: '回调后反弹中', high: '近期高位运行', range: '横向整理' };
+  const date = rows[n - 1][0], stale = daysBetween(date, today) > 7;
+  return { date, stale, streak, r5, dd, trend, stage, label: stale ? '日线待更新' : trend === 'short' ? '中期历史不足' : labels[stage], watch: !stale && trend === 'up' && (stage === 'pull' || stage === 'steady'), ma20, ma60, ma60Prev, cs: cs.slice(-20) };
 }
 /* 缺数据不能当成一般观察。已知死雷优先于数据不足。估值只看综合位置和利差分位,两条都要过 */
 function poolTier(o) {
@@ -4108,11 +4152,55 @@ function poolCalc(k) {
   o.tr = poolTranche(o, PC.day?.[k]?.d);
   o.act = poolAct(o);
   o.grid = gridOn(o);
+  o.pullback = poolPullback(PC.day?.[k]?.swing || PC.day?.[k]?.d, list.filter(e => e.ex).map(e => ({ ex: e.ex, ps: (e.ps || 0) * fx(e.cur) / fx(cur), sg: sgOf(e.plan) })), ymdIn(Date.now(), 'Asia/Shanghai'), hmIn(Date.now(), 'Asia/Shanghai') < '15:05');
   return o;
 }
 /* 公司质量分:盈利能力 25 / 稳定性 20 / 财务安全 20 / 现金含金量 15 / 分红质量 20,看近 5 年年报,越近的年份权重越大(35/25/18/12/10),
    再用最新一期报告(季报)的利润同比看近况;按红利类型用不同阈值,两端之间线性给分;某项不适用就按其余几项的满分折算到 100 */
 const Q_W = [.10, .12, .18, .25, .35];
+/* 业务事实只用于摘要,不参与评分和买卖判定。人工核实的原因绑定报告期;
+   新财报出现后旧原因自动失效,其余股票仅概括已有数据,不推测经营原因。 */
+const POOL_BUSINESS = {
+  '002299': { d: '2026-09-30', url: 'https://static.cninfo.com.cn/finalpage/2026-10-17/1225608673.PDF', tags: [
+    ['深加工放量', '前三季度深加工肉制品销量同比 +32.97%,生食销量 +5.59%。合并范围有变化,这些增速不是剔除并表后的内生增长。'],
+    ['种源降本', '公司披露自育种源逐步规模化应用,料肉比及养殖效率改善;没有单独披露其利润贡献。'],
+  ] },
+  '603565': { d: '2026-09-30', url: 'https://pdf.dfcfw.com/pdf/H3_AP202610271831007471_1.pdf', tags: [
+    ['外贸扩张', '三季报分析显示公司拓展外贸自营航线,并推进新船投入;盈利仍受运价和资本开支影响。'],
+  ] },
+  '002746': { d: '2026-09-30', url: 'https://f.sdnews.com.cn/sdcj/202610/t20261028_4758366.htm', tags: [
+    ['食品业务扩张', '半年报调理品收入和销量增长,公司继续投入食品业务;扩张能否转化为稳定现金回报仍需观察。'],
+  ] },
+  '600750': { d: '2026-09-30', url: 'https://data.cfi.cn/ybdata.aspx?id=20261026000018', tags: [
+    ['医药销售承压', '三季报分析显示OTC及处方药业务承压,健康消费品业务增长;不能把利润下滑直接归因为分红恶化。'],
+  ] },
+  '600900': { d: '2026-09-30', url: 'https://stock.finance.sina.com.cn/stock/go.php/vReport_Show/kind/search/rptid/847103413444/index.phtml', tags: [
+    ['来水偏枯', '三季报分析将业绩回落部分归因于来水及发电量下降,公允价值变动也有影响;不是单一原因。'],
+  ] },
+};
+function poolBusiness(o, fin) {
+  const q = fin?.qs?.[0], tags = [], known = v => typeof v === 'number' && Number.isFinite(v);
+  const add = (t, tip, warn = false) => { if (tags.length < 3) tags.push({ t, tip, warn }); };
+  if (!q?.d) return { tags: [{ t: '财报待补齐', tip: '最新财报未加载,暂不概括业务现状。' }], period: '', url: '' };
+  if (daysBetween(q.d, TODAY) > 200) return { tags: [{ t: '财报待更新', tip: `目前财报截至 ${q.d},不据此描述当前经营。` }], period: q.nm || q.d, url: '' };
+  const prev = fin.qs.find(z => z.d === (+q.y - 1) + q.d.slice(4));
+  const profitTip = `${q.nm || q.d}${known(q.kfy) ? `扣非净利润同比 ${q.kfy >= 0 ? '+' : ''}${q.kfy.toFixed(1)}%` : '扣非利润同比缺失'}${known(q.npy) ? `;归母净利润同比 ${q.npy >= 0 ? '+' : ''}${q.npy.toFixed(1)}%` : ''}。扣非增长也可能包含并表影响,不等于纯内生增长。`;
+  if (known(q.kf) && q.kf < 0) add('扣非亏损', profitTip, true);
+  else if (q.kf > 0 && known(prev?.kf) && prev.kf <= 0) add('扣非扭亏', profitTip);
+  else if (q.kf > 0 && known(q.kfy)) add(q.kfy >= 20 ? '扣非高增长' : q.kfy >= 5 ? '扣非稳增' : q.kfy > -5 ? '扣非平稳' : '扣非承压', profitTip, q.kfy <= -5);
+  else if (known(q.npy)) add(q.npy >= 20 ? '归母高增长' : q.npy >= 5 ? '归母稳增' : q.npy > -5 ? '归母平稳' : '归母承压', `${q.nm || q.d}归母净利润同比 ${q.npy >= 0 ? '+' : ''}${q.npy.toFixed(1)}%;缺少扣非增长数据,不能判断是否由主业驱动。`, q.npy <= -5);
+  // 现金和分红风险优先展示,不被业务亮点挤掉。金融股不使用经营现金流覆盖率。
+  if (o.t !== 'fin' && known(o.cfT) && o.cfT < .8) add('现金流偏弱', `按现有口径,滚动12个月经营现金流/最近财年分红为 ${o.cfT.toFixed(2)} 倍,低于0.8倍。`, true);
+  else if (known(o.dgY?.v) && o.dgY.v < -.1) add('分红收缩', `${o.dgY.y}财年分红总额估算同比 ${(o.dgY.v * 100).toFixed(1)}%,使用现有股本修正口径。`, true);
+  const note = POOL_BUSINESS[o.code], active = note?.d === q.d;
+  if (active) for (const [t, tip] of note.tags) add(t, tip);
+  if (o.bank && o.aq) add(o.cat?.ok === false ? '资产质量走弱' : '资产质量尚稳', `最新不良率 ${o.aq.npl.toFixed(2)}%,拨备覆盖率 ${o.aq.cov.toFixed(2)}%。${o.cat?.ok === false ? '触发现有连续恶化规则。' : '未触发现有连续恶化规则,不代表已检查全部银行风险。'}`, o.cat?.ok === false);
+  if (o.t !== 'fin' && known(o.cfT) && o.cfT >= 1) add('现金覆盖分红', `按现有口径,滚动12个月经营现金流约为最近财年分红的 ${o.cfT.toFixed(2)} 倍;尚未扣除资本开支。`);
+  if (known(q.revy)) add(q.revy >= 10 ? '营收增长' : q.revy <= -5 ? '营收承压' : '营收平稳', `${q.nm || q.d}营业收入同比 ${q.revy >= 0 ? '+' : ''}${q.revy.toFixed(1)}%。`, q.revy <= -5);
+  if (known(o.yld) && o.yld >= .05) add('高股息', `按现有静态口径,股息率 ${(o.yld * 100).toFixed(2)}%;不代表未来分红承诺。`);
+  if (!tags.length) add('经营数据待补', '现有数据不足以概括业务,暂不生成判断。');
+  return { tags, period: q.nm || q.d, url: active ? note.url : '' };
+}
 function poolQuality(o, fin, dg5, pr) {
   const y5 = (fin?.ys || []).slice(-5);
   if (y5.length < 3) return null;
@@ -4384,7 +4472,8 @@ function buildPool() {
   $('#pool').addEventListener('click', e => {
     const p = poolCfg(), hit = s => e.target.closest(s);
     if (hit('[data-pltab]')) { p.tab = hit('[data-pltab]').dataset.pltab; p.open = ''; poolQ = $('#plQ').value = ''; save(); return renderPool(); }
-    if (hit('[data-plsort]')) { const dir = +hit('[data-plsort]').dataset.dir; p.ysort = p.ysort === dir ? 0 : dir; save(); return renderPool(); }
+    if (hit('[data-plsort]')) { const dir = +hit('[data-plsort]').dataset.dir; p.ysort = p.ysort === dir ? 0 : dir; p.pbSort = ''; save(); return renderPool(); }
+    if (hit('[data-pbfilter]')) { p.pbFilter = hit('[data-pbfilter]').dataset.pbfilter; save(); return renderPool(); }
     if (hit('[data-plgo]')) { PC.cool = 0; PC.bad = {}; poolMsg = ''; poolT = 0; return poolRefresh(true); }
     if (hit('[data-plrefresh]')) return poolRefresh(true);
     if (hit('[data-plchg]')) { p.showLog = !p.showLog; p.log.forEach(x => { x.read = true; }); save(); return renderPool(); }
@@ -4412,6 +4501,7 @@ function buildPool() {
     if (row) { p.open = p.open === row.dataset.k ? '' : row.dataset.k; save(); renderPool(); }
   });
   $('#pool').addEventListener('change', e => {
+    if (e.target.matches('[data-pbsort]')) { const p = poolCfg(); p.pbSort = e.target.value; p.ysort = 0; save(); renderPool(); return; }
     if (!e.target.matches('[data-plact]')) return;
     const p = poolCfg(); p.act = e.target.value; p.open = ''; save(); renderPool();
   });
@@ -4534,11 +4624,28 @@ function renderPool() {
     return `<span class="pl-qt"><b class="pl-tp ${qc}">${Q.toFixed(0)}<small>${qn}</small>${o.qual.low ? '<small>置信度低</small>' : ''}</b></span>`;
   };
   const yHead = `<span class="pl-ys" title="最近完整会计年度的每股分红(中期 + 年度)÷ 现价。盘中用实时价，收盘后用收盘价">股息率<button type="button" data-plsort data-dir="-1" class="${p.ysort === -1 ? 'on' : ''}" title="从高到低">↓</button><button type="button" data-plsort data-dir="1" class="${p.ysort === 1 ? 'on' : ''}" title="从低到高">↑</button></span>`;
-  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷的买入线上锁，困境观察不看买入线，只看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg"><span title="点开股票看原因、公司质量、分批和网格">结论</span></span>'];
-  const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + evalCell(o);
+  const pbPct = v => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
+  const pbRisk = o => ({ r: '有风险', d: '待验证', k: '困境观察' }[o.cl?.c] || (!o.cl?.c ? '数据未齐' : ''));
+  const pbCell = o => {
+    const x = o.pullback;
+    if (!x) return '<td class="pl-pb-cell lg"><span class="sm">日线待补齐</span></td>';
+    const ys = x.cs, lo = Math.min(...ys), hi = Math.max(...ys), points = ys.map((v, i) => `${(i * 156 / (ys.length - 1) + 2).toFixed(1)},${(hi === lo ? 14 : 25 - (v - lo) / (hi - lo) * 22).toFixed(1)}`).join(' ');
+    return `<td class="pl-pb-cell lg"><div class="pl-pb-title pb-${x.trend}">${esc(x.label)}</div><div class="pl-pb-meta">${x.streak ? `连跌 ${x.streak} 天` : '最近未续跌'} · 5日 ${pbPct(x.r5)}</div><svg class="pl-pb-spark pb-${x.trend}" viewBox="0 0 160 28" role="img" aria-label="近20个交易日前复权收盘走势"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg><span class="pl-pb-date">距20日收盘高点 ${pbPct(x.dd)}${pbRisk(o) ? ` · ${pbRisk(o)}` : ''}</span></td>`;
+  };
+  const pbDetail = o => {
+    const x = o.pullback;
+    if (!x) return '<span class="sm">至少需要21个交易日日线;中期趋势需要65个交易日。</span>';
+    const rhythm = x.stage === 'steady' ? '前段回落后收涨,日内低点未继续降低,仅为一个交易日的初步企稳。' : x.stage === 'pull' ? '最近一个完整交易日仍在回落,尚未出现上述企稳组合。' : x.stage === 'weak' ? '收盘和20日均线在60日均线下方,60日均线也在下降。' : x.stage === 'rebound' ? '已从回调中回升,尚不能据此判断反弹会持续。' : '当前没有明显的回调企稳组合。';
+    const trend = x.trend === 'up' ? '中期趋势仍上行' : x.trend === 'weak' ? '中期趋势走弱' : x.trend === 'short' ? '中期趋势历史不足' : '中期趋势尚不明确';
+    const gap = o.b1 > 0 && o.q?.price > 0 ? `现价${o.q.price > o.b1 ? `仍高于原买入线 ${pbPct(o.q.price / o.b1 - 1)}` : '已到原买入线以下'}。` : '';
+    return `<span class="pl-pb-detail"><b class="pl-pb-title pb-${x.trend}">${esc(x.label)}</b><span class="pl-pb-metrics"><span>连跌 <b>${x.streak}</b> 天</span><span>5日 <b>${pbPct(x.r5)}</b></span><span>距20日收盘高点 <b>${pbPct(x.dd)}</b></span></span><span class="sm">${trend}。${rhythm} ${pbRisk(o) ? `${pbRisk(o)}的原因仍需先复核。` : ''}${gap}</span><small class="sm">截至 ${x.date} 收盘 · 前复权 · 盘中当日不计入连跌${hmIn(Date.now(), 'Asia/Shanghai') < '15:05' && Number.isFinite(o.q?.chg) ? ` · 今日暂 ${pbPct(o.q.chg)}` : ''}${x.stale ? ' · 日线已过期,暂不作为回调观察信号' : ''}</small></span>`;
+  };
+  const COLS = ['名称', yHead, '<span title="越靠左越便宜。买入线低于这条才考虑买。死雷的买入线上锁，困境观察不看买入线，只看红色博弈线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg" title="用前复权日线观察短期回落和中期趋势;点开看统计日期和依据">趋势回调</span>', '<span class="lg"><span title="点开股票看原因、公司质量、分批和网格">结论</span></span>'];
+  const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + pbCell(o) + evalCell(o);
   const nc = COLS.length;
   const detail = o => {
     const li = (ok, t) => `<li class="${ok === true ? 'ok' : ok === false ? 'no' : 'na'}">${esc(t)}</li>`, act = o.act || { a: 'wait', t: '', d: '' };
+    const biz = poolBusiness(o, PC.f[o.k]?.v);
     const gs = o.cl.why.filter(w => GATE.has(w.key)), gp = gs.filter(w => w.ok === true), gu = gs.filter(w => w.ok == null && w.key !== 'dg');
     const ck = gs.filter(w => w.ok !== true).map(w => li(w.ok, w.t)).join('')
       + (gu.length ? li(null, `${gu.length} 项数据对不上,不能当成排雷已通过`) : gp.length ? li(true, `${gp.length === gs.length ? '排雷全过' : '其余排雷通过'}:${gp.map(w => w.s).filter(Boolean).join('、')}`) : '')
@@ -4548,6 +4655,8 @@ function renderPool() {
       <div><h5>${onFocus && o.cl.c !== 'g' ? `自选重点关注 · ${whyH}` : whyH}</h5><ul class="pl-ck">${o.cl.c === 'k' ? li(null, '死雷未触发。下面是短期瑕疵，不拉黑，只在博弈线以下轻仓') : ''}${ck}</ul>
         <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算。盘中用实时价，收盘后用收盘价${o.t === 'cyc' ? ';周期股不进重点关注,景气见顶进困境观察' : ''}</p></div>
       <div><h5>能不能买</h5>
+        <div class="pl-kv"><span>业务现状</span><span class="pl-biz">${biz.tags.map(x => `<b tabindex="0" class="${x.warn ? 'warn' : ''}" data-tip="${esc(x.tip)}">${esc(x.t)}</b>`).join('')}${biz.period ? biz.url ? `<a href="${esc(biz.url)}" target="_blank" rel="noopener noreferrer" title="查看业务描述依据,财务标签随财报更新">${esc(biz.period)} ↗</a>` : `<small>${esc(biz.period)}</small>` : ''}</span></div>
+        <div class="pl-kv"><span>趋势回调</span>${pbDetail(o)}</div>
         <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? distressTip(o) : ACT[act.a]}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
         ${o.F > 0 ? `<div class="pl-kv"><span>价格依据</span><span class="sm pl-anc">${esc(anchorTxt(o))}</span></div>` : ''}
         <div class="pl-kv"><span>公司质量</span><span class="pl-qd">${qualLine(o)}${o.qual ? o.qual.parts.map(x => `<span class="${x.s / x.max < .5 ? 'lo' : ''}" title="${esc(x.t)}">${x.n} <b>${x.s.toFixed(0)}</b>/${x.max}</span>`).join('') : '<span class="sm">年报不足 3 年,算不出来</span>'}</span></div>
@@ -4568,7 +4677,16 @@ function renderPool() {
   const actN = {}; for (const o of base) { const a = actKey(o); actN[a] = (actN[a] || 0) + 1; }
   if (p.act && !actN[p.act]) p.act = '';
   const evHead = `<span class="lg"><select class="pl-af${p.act ? ' on' : ''}" data-plact title="按结论筛选"><option value="">结论 · 全部</option>${Object.keys(ACTF).filter(a => actN[a]).map(a => `<option value="${a}"${p.act === a ? ' selected' : ''}>${ACTF[a]} ${actN[a]}</option>`).join('')}</select></span>`;
-  const rows = base.filter(o => !p.act || actKey(o) === p.act).sort((a, b) => {
+  const pbFilters = { all: '全部状态', watch: '上升中回调', steady: '初步企稳', streak: '连跌≥3天', weak: '趋势走弱' };
+  if (!(p.pbFilter in pbFilters)) p.pbFilter = 'all';
+  const pbMatch = (o, mode) => mode === 'all' || (!!o.pullback && !o.pullback.stale && (mode === 'watch' ? o.pullback.watch && !pbRisk(o) : mode === 'steady' ? o.pullback.trend !== 'short' && o.pullback.stage === 'steady' && !pbRisk(o) : mode === 'streak' ? o.pullback.streak >= 3 : o.pullback.trend === 'weak'));
+  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${[['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']].map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、初步企稳筛选先排除有风险、待验证和困境观察;原买入条件照常显示。</small></div>`;
+  const rows = base.filter(o => (!p.act || actKey(o) === p.act) && pbMatch(o, p.pbFilter)).sort((a, b) => {
+    if (['r5', 'streak', 'dd'].includes(p.pbSort)) {
+      const av = a.pullback && !a.pullback.stale ? a.pullback[p.pbSort] : null, bv = b.pullback && !b.pullback.stale ? b.pullback[p.pbSort] : null;
+      if (av == null && bv != null) return 1; if (av != null && bv == null) return -1;
+      if (av != null && bv != null && av !== bv) return p.pbSort === 'streak' ? bv - av : av - bv;
+    }
     if (p.ysort) { const d = (a.yld || 0) - (b.yld || 0); if (d) return d * p.ysort; }
     return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : useFav ? p.fav.indexOf(a.code) - p.fav.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
   });
@@ -4600,8 +4718,8 @@ function renderPool() {
   const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('重点关注行业分布', gs, 5)}${concLine('可以买', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
   const table = `<div class="box">
       <div class="sec-h"><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'fav' ? '我的收藏' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFav || !favN(rows) ? '' : ` ·<span class="pl-star">★</span>${favN(rows)} 只`}</span><small>${useFav ? '这里是你点亮 ★ 的股票，再点一次就移出。能不能买仍看右边的结论，不会因为收藏就改成可以买' : useFocus ? '这页仍是同花顺高息股分组。点名字前的 ☆ 加入我的收藏。能不能买仍看右边的结论，不会因为在这页就改成可以买' : '重点关注 = 死雷和活雷都没有、公司质量 ≥65、综合位置 ≥60%、利差分位 ≥20%。点名字前的 ☆ 加入我的收藏。⚠ 困境观察 = 只有短期瑕疵,不看买入线,跌破博弈线才轻仓。◇ 待验证 = 数据还没齐'}</small></div>
-      ${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg">') ? ' lg' : ''}">${i === nc - 1 ? evHead : h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
-        : `<div class="empty">${qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
+      ${pbTools}${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg"') ? ' lg' : ''}">${i === nc - 1 ? evHead : h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
+        : `<div class="empty">${base.length && p.pbFilter !== 'all' ? '当前范围内没有符合这个回调状态的股票,可切回「全部状态」' : qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
     </div>`;
 
   /* 类别否决项仪表盘 */

@@ -28,14 +28,103 @@ const code = [
   'const addDays = (s, n) => { const d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + n); return iso(d); };',
   grab('sgOf'),
   grab('fwdAdj'),
+  grab('poolPullback'),
   grab('poolTier'),
   grab('gambPrice'),
   grab('distressAct'),
   grab('yieldLadder'),
   grab('dayAmp'),
   grab('gridOn'),
+  grab('POOL_BUSINESS'),
+  grab('poolBusiness'),
+  'const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);',
 ].join('\n');
-const fns = new Function(`${code}\nreturn { sgOf, fwdAdj, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn };`)();
+const fns = new Function(`${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness };`)();
+
+const pbBars = prices => prices.map((p, i) => [new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), p + .05, p - .05, p]);
+const pbRun = (rows, evs = [], live = false, today = rows.at(-1)[0]) => fns.poolPullback(rows, evs, today, live);
+test('连跌与5日收益按收盘计算,能区分上升趋势内的三日回调', () => {
+  const ps = Array.from({ length: 80 }, (_, i) => 10 + i * .1); ps.splice(-3, 3, 17.5, 17.2, 16.9);
+  const r = pbRun(pbBars(ps));
+  assert.equal(r.streak, 3); assert.equal(r.trend, 'up'); assert.equal(r.watch, true);
+  assert.ok(Math.abs(r.r5 - (16.9 / ps[74] - 1)) < 1e-12);
+});
+test('现金除息缺口不会被识别为连续下跌或高点回撤', () => {
+  const rows = pbBars(Array.from({ length: 80 }, (_, i) => i < 77 ? 10 : 9.5));
+  const r = pbRun(rows, [{ ex: rows[77][0], ps: .5, sg: 0 }]);
+  assert.equal(r.streak, 0); assert.ok(Math.abs(r.dd) < 1e-12); assert.equal(r.watch, false);
+});
+test('送转除权不会伪造短期跌幅', () => {
+  const rows = pbBars(Array.from({ length: 80 }, (_, i) => i < 77 ? 20 : 10));
+  const r = pbRun(rows, [{ ex: rows[77][0], ps: 0, sg: 1 }]);
+  assert.equal(r.streak, 0); assert.ok(Math.abs(r.r5) < 1e-12);
+});
+test('盘中当日不计入连跌,未来日线也不计入', () => {
+  const rows = pbBars(Array(80).fill(10)); rows[79] = [rows[79][0], 10, 5, 5];
+  const r = pbRun(rows, [], true);
+  assert.equal(r.streak, 0); assert.equal(r.date, rows[78][0]);
+  assert.equal(pbRun(rows, [], false, rows[78][0]).streak, 0);
+});
+test('中期下降中的小反弹不包装成上升趋势回调机会', () => {
+  const ps = Array.from({ length: 80 }, (_, i) => 20 - i * .1); ps[79] = ps[78] + .05;
+  const r = pbRun(pbBars(ps)); assert.equal(r.trend, 'weak'); assert.equal(r.stage, 'weak'); assert.equal(r.watch, false);
+});
+test('回调后收涨且低点抬高才标初步企稳', () => {
+  const ps = Array.from({ length: 80 }, (_, i) => 10 + i * .1); ps.splice(-4, 4, 17.5, 17.2, 16.9, 17.0);
+  const r = pbRun(pbBars(ps)); assert.equal(r.stage, 'steady'); assert.equal(r.streak, 0); assert.equal(r.watch, true);
+});
+test('缺历史、旧日线和平收不会冒充有效回调信号', () => {
+  assert.equal(pbRun(pbBars(Array(20).fill(10))), null);
+  assert.equal(pbRun(pbBars(Array(30).fill(10))).trend, 'short');
+  const rows = pbBars(Array(80).fill(10));
+  const old = pbRun(rows, [], false, '2026-12-28'); assert.equal(old.stale, true); assert.equal(old.watch, false);
+  const flat = pbRun(rows); assert.equal(flat.streak, 0); assert.equal(flat.stage, 'high');
+});
+
+const bizFin = (q = {}) => ({ qs: [{ d: TODAY, y: TODAY.slice(0, 4), nm: '最新季报', kf: 100, kfy: 35.64, npy: -30.29, revy: 14.06, ...q }] });
+test('业务摘要区分扣非增长和归母下滑,不改变原有结论', () => {
+  const o = { code: 'test', t: 'cyc', cfT: 2, cl: { c: 'y' } }, before = structuredClone(o);
+  const b = fns.poolBusiness(o, bizFin());
+  assert.equal(b.tags[0].t, '扣非高增长');
+  assert.match(b.tags[0].tip, /归母净利润同比 -30.3%/);
+  assert.deepEqual(o, before);
+  assert.ok(b.tags.length <= 3);
+});
+test('现金流风险不会被高增长和业务亮点挤掉', () => {
+  const b = fns.poolBusiness({ code: '002746', t: 'cyc', cfT: .54, yld: .05 }, bizFin());
+  assert.equal(b.tags[1].t, '现金流偏弱');
+  assert.equal(b.tags[1].warn, true);
+});
+test('没有扣非同比时只概括归母,不编造主业增长', () => {
+  const b = fns.poolBusiness({ code: 'test' }, bizFin({ kfy: null, npy: 30 }));
+  assert.equal(b.tags[0].t, '归母高增长');
+  assert.match(b.tags[0].tip, /缺少扣非增长数据/);
+});
+test('亏损和扭亏不会被百分比包装成高增长', () => {
+  assert.equal(fns.poolBusiness({}, bizFin({ kf: -100, kfy: 50 })).tags[0].t, '扣非亏损');
+  const f = bizFin();
+  f.qs.push({ d: (+f.qs[0].y - 1) + TODAY.slice(4), kf: -10 });
+  assert.equal(fns.poolBusiness({}, f).tags[0].t, '扣非扭亏');
+});
+test('旧报告期的人工业务解释不沿用到新财报', () => {
+  const b = fns.poolBusiness({ code: '002299' }, bizFin({ d: TODAY === '2026-09-30' ? '2026-10-01' : TODAY }));
+  assert.ok(!b.tags.some(x => x.t === '深加工放量' || x.t === '种源降本'));
+  assert.equal(b.url, '');
+});
+test('缺财报和过期财报不生成当前经营判断', () => {
+  assert.equal(fns.poolBusiness({}, null).tags[0].t, '财报待补齐');
+  assert.equal(fns.poolBusiness({}, bizFin({ d: '2000-01-01' })).tags[0].t, '财报待更新');
+});
+test('金融股不使用普通企业的现金流覆盖标签', () => {
+  const b = fns.poolBusiness({ t: 'fin', cfT: .1 }, bizFin());
+  assert.ok(!b.tags.some(x => /现金/.test(x.t)));
+});
+test('圣农同报告期显示经核实的业务原因和来源', () => {
+  const at = new Function(code.replace(`const TODAY = ${JSON.stringify(TODAY)};`, 'const TODAY = "2026-12-28";') + '\nreturn poolBusiness;')();
+  const b = at({ code: '002299', t: 'cyc', cfT: 4.85 }, bizFin({ d: '2026-09-30', y: '2026' }));
+  assert.deepEqual(b.tags.map(x => x.t), ['扣非高增长', '深加工放量', '种源降本']);
+  assert.match(b.url, /^https:\/\/static\.cninfo\.com\.cn\//);
+});
 
 test('送转股数按每 10 股折成比例', () => {
   assert.equal(fns.sgOf('10派5.00元(含税)送2股转增3股'), 0.5);
