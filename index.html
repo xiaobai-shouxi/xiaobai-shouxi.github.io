@@ -4625,7 +4625,7 @@ function renderPool() {
     return `<div class="cd pl-disc${!x.done && n >= 0 && n <= 7 ? ' soon' : ''}" title="${esc(x.per)}${x.done ? '已披露' : '预约披露'} ${x.d}">${x.done ? '业绩披露' : '预约披露'} ${md}</div>`;
   };
   const scanTag = o => { const d = POOL_BY[o.k]; return d?.gone ? `<span class="tg" title="${esc(`${d.gone.d} 移出名单:${d.gone.why}。还持有,所以继续显示`)}">已移出名单</span>` : d?.since && daysBetween(d.since, TODAY) <= 30 ? `<span class="tg" title="${esc(`${d.since} 由全市场扫描加入`)}">新进</span>` : ''; };
-  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}${o.cl.shine ? '<span class="tg turn">财务较好 · 待复核</span>' : ''}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
+  const nmCell = o => `<td><div class="nm">${mark(o)}${esc(o.name)}${o.held ? '<span class="tg">已持仓</span>' : ''}${scanTag(o)}</div><div class="cd">${esc(o.code)} · ${esc(o.sub)}</div>${discTag(o)}</td>`;
   const distressTip = o => {
     if (!(o.gamb > 0) || !(o.q?.price > 0)) return '博弈价还算不出';
     if (o.q.price > o.gamb && !o.tr) return '未到博弈区，多看少动';
