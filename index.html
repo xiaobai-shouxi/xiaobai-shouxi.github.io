@@ -4587,7 +4587,7 @@ function poolClassify(o) {
   add(Q == null ? null : Q >= 65, Q == null ? '财务评分:年报不足 3 年,暂不可评' : `财务评分 ${Q.toFixed(0)} 分 · ${qGrade(Q)[1]}${o.qual.low ? ' · 置信度低' : ''}(65 分以上才进重点关注)`, 'qual');
   /* 第三层 · 估值只看综合位置和利差分位,不再另算估值温度 */
   const pos = o.pct, P = o.sprP;
-  add(pos == null ? null : pos >= .6, pos == null ? '综合位置:历史不够,判断不了贵不贵' : `综合位置 ${positionText(pos)} · ${POOL_LV[o.lv][1]}${pos >= .6 ? ',达到位置筛选门槛' : ',高于 40%，先观察'}`, 'pos');
+  add(pos == null ? null : pos >= .6, pos == null ? '综合位置:历史不够,判断不了贵不贵' : `综合位置 ${positionText(pos)} · ${POOL_LV[o.lv][1]}（重点关注要求 ≤40%）`, 'pos');
   add(P == null ? null : P >= .2, P == null ? '股息率−国债利差分位:历史不够' : `股息率−国债利差 ${pp1(o.spr)},近 3 年分位 ${fp(P)}(<20% 降到一般观察)`, 'spr');
   const deadGap = why.some(w => (w.key === 'st' || w.key === 'loss' || w.key === 'cash' || w.key === 'div') && w.ok == null);
   const unverified = Q == null || pos == null || P == null || why.some(w => GATE.has(w.key) && w.key !== 'dg' && w.ok == null);
@@ -4634,7 +4634,7 @@ function poolTrack(all) {
         : old.c === 'k' ? `${nm} 从困境观察进入${CL[c][0]}:${t}。`
         : old.c === 'd' ? `${nm} 数据已齐,从待验证进入${CL[c][0]}:${t}。`
         : old.c === 'r' ? `${nm} 已从有风险恢复至${CL[c][0]}:否决项已解除(${t}),但仍需观察一个报告期确认可持续性。`
-        : c === 'y' ? `${nm} 已从重点关注降级至一般观察:${t}${o.pct != null && o.pct < .6 ? ',综合位置高于 40%' : ''}。`
+        : c === 'y' ? `${nm} 已从重点关注降级至一般观察:${t}${o.pct != null && o.pct < .6 ? '，综合位置超过重点关注上限（40%）' : ''}。`
         : `${nm} 已从一般观察升级至重点关注:${t}${o.pct != null ? `,综合位置 ${positionText(o.pct)}` : ''},满足现有重点关注筛选条件，价格与建仓计划仍需单独复核。`;
       p.log.unshift({ k: o.k, f: old.c, c, d: day, msg, read: false });
     }
