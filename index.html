@@ -789,6 +789,11 @@
   .pl-pb-meta { margin-top: 5px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .pl-pb-date { display: block; margin-top: 4px; color: var(--muted-2); font-size: 11px; }
   .pl-pb-spark { display: block; width: 160px; height: 28px; margin-top: 5px; color: var(--muted-2); }
+  .pl-pb-dot { fill: var(--card-2); stroke: currentColor; stroke-width: 1.2; }
+  .pl-pb-dot.rise { color: var(--up); fill: var(--up); }
+  .pl-pb-dot.fall { color: var(--down); fill: var(--down); }
+  .pl-pb-dot.flat { color: var(--muted-2); fill: var(--muted-2); }
+  .pl-pb-dot:hover { r: 3.5; }
   .pl-pb-spark.pb-up { color: #6ee7b7; } .pl-pb-spark.pb-weak { color: #fca5a5; }
   .pl-pb-detail { display: grid; gap: 5px; line-height: 1.5; }
   .pl-pb-metrics { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -3873,6 +3878,9 @@ function poolPullback(bars, events, today, live) {
   const eq = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 1e-7;
   let streak = 0;
   for (let i = n - 1; i > 0 && cs[i] < cs[i - 1] && !eq(cs[i], cs[i - 1]); i--) streak++;
+  let riseStreak = 0, flatStreak = 0;
+  for (let i = n - 1; i > 0 && cs[i] > cs[i - 1] && !eq(cs[i], cs[i - 1]); i--) riseStreak++;
+  for (let i = n - 1; i > 0 && eq(cs[i], cs[i - 1]); i--) flatStreak++;
   const r5 = last / cs[n - 6] - 1, peak = Math.max(...cs.slice(-20)), dd = last / peak - 1;
   const ma20 = mean(cs.slice(-20)), ma60 = n >= 65 ? mean(cs.slice(-60)) : null, ma60Prev = n >= 65 ? mean(cs.slice(-65, -5)) : null;
   const trend = ma60 == null ? 'short' : last >= ma60 && ma20 >= ma60 && ma60 > ma60Prev ? 'up' : last < ma60 && ma20 < ma60 && ma60 < ma60Prev ? 'weak' : 'range';
@@ -3880,9 +3888,23 @@ function poolPullback(bars, events, today, live) {
   const priorFall = cs[n - 2] < cs[n - 3] || cs[n - 2] < cs[n - 7];
   const steady = dd <= -.01 && last > prev && !eq(last, prev) && (lo(n - 1) >= lo(n - 2) || eq(lo(n - 1), lo(n - 2))) && priorFall;
   const stage = trend === 'weak' ? 'weak' : steady ? 'steady' : last < prev && !eq(last, prev) ? 'pull' : dd <= -.01 && last > prev ? 'rebound' : eq(last, peak) ? 'high' : 'range';
-  const labels = { weak: '中期趋势走弱', steady: '回调后初步企稳', pull: trend === 'up' ? '上升趋势内回调' : '震荡回落', rebound: '回调后反弹中', high: '近期高位运行', range: '横向整理' };
+  const labels = { weak: '中期趋势走弱', steady: '回落后收涨、低点抬高', pull: trend === 'up' ? '上升趋势内回调' : '震荡回落', rebound: '回调后收涨', high: last > Math.max(...cs.slice(-21, -1)) && !eq(last, Math.max(...cs.slice(-21, -1))) ? '创20日收盘新高' : '处于20日收盘高位', range: riseStreak ? '近期收涨' : flatStreak ? '最新交易日收平' : '近期震荡' };
   const date = rows[n - 1][0], stale = daysBetween(date, today) > 7;
-  return { date, stale, streak, r5, dd, trend, stage, label: stale ? '日线待更新' : trend === 'short' ? '中期历史不足' : labels[stage], watch: !stale && trend === 'up' && (stage === 'pull' || stage === 'steady'), ma20, ma60, ma60Prev, cs: cs.slice(-20) };
+  return { date, stale, streak, riseStreak, flatStreak, r5, dd, trend, stage, label: stale ? '日线待更新' : trend === 'short' ? '中期历史不足' : labels[stage], watch: !stale && trend === 'up' && (stage === 'pull' || stage === 'steady'), ma20, ma60, ma60Prev, dates: rows.slice(-20).map(b => b[0]), cs: cs.slice(-20) };
+}
+/* 表头摘要显示已披露的盈利变化,不把历史增速当成明年预测。 */
+function poolProfitGrowth(o) {
+  const q = o.quarter, latest = q?.latest, m = latest?.data?.kf;
+  if (!q?.ready || !m?.ready || m.mismatch) return { text: '单季待核实', period: '', cumulative: '', tip: '最新可比单季数据未齐,暂不展示增长率。' };
+  const text = m.base <= 0 ? m.current > 0 ? '扭亏' : m.current === 0 ? '盈亏平衡' : m.base === 0 ? '转亏' : m.current > m.base ? '减亏' : m.current < m.base ? '增亏' : '亏损持平' : Number.isFinite(m.yoy) ? `${m.yoy >= 0 ? '+' : ''}${m.yoy.toFixed(1)}%` : '待核实';
+  const cumulative = !Number.isFinite(m.cumulative) ? '' : `${q.cumulative} ${m.cumulative >= 0 ? '+' : ''}${m.cumulative.toFixed(1)}%`;
+  return { text, period: latest.label, cumulative, tip: `${latest.label}扣非净利润同比;${cumulative || '累计同比未齐'}。反映已发生的经常性盈利变化,仍可能受并表、低基数及行业周期影响,不能预测明年盈利或分红。` };
+}
+function poolMoveText(x) {
+  if (x.streak > 0) return `连跌 ${x.streak} 天`;
+  if (x.riseStreak > 0) return `连涨 ${x.riseStreak} 天`;
+  if (x.flatStreak > 0) return `收平 ${x.flatStreak} 天`;
+  return '涨跌数据待补';
 }
 /* 缺数据不能当成一般观察。已知死雷优先于数据不足。估值只看综合位置和利差分位,两条都要过 */
 function poolTier(o) {
@@ -4645,7 +4667,7 @@ function renderPool() {
     return `<td class="ct"><span class="pl-pos"><span class="pl-ph"><span class="pl-lv ${POOL_LV[o.lv][0]}" title="${esc(posTip(o))}">${POOL_LV[o.lv][1]}</span>${o.act ? `<span class="pl-evm ${o.act.a}">${o.act.label || ACT[o.act.a]}</span>` : ''}${st}</span><span class="pl-bar" title="${esc(posTip(o))}"><i style="left:${((1 - o.pct) * 100).toFixed(1)}%"></i></span>
       ${o.b1 ? `<span class="pl-pr"><span><em>现价</em><b class="num">${px(o.q.price)}</b></span><span title="${esc(priceTip(o))}"><em>买入线</em><b class="num">${px(o.b1)}</b></span></span>` : ''}</span></td>`;
   };
-  const yCell = o => `<td title="每股分红 ÷ 现价。盘中是实时价，收盘后是收盘价"><b class="num">${o.yld ? pct(o.yld) : '—'}</b></td>`;
+  const yCell = o => `<td title="已公告完整财年每股分红÷现价,不是未来分红预测"><b class="num">${o.yld ? pct(o.yld) : '—'}</b></td>`;
   const qTip = o => o.qual ? o.qual.parts.map(x => `${x.n} ${x.s.toFixed(0)}/${x.max}:${x.t}`).join('\n') : '年报不足 3 年,算不出来';
   const ACT = { buy: '按计划复核', probe: '按条件复核', zone: '已到参考区', near: '接近参考线', wait: '等待', no: '暂不考虑', distress: '⚠ 困境观察' };
   const gridHtml = o => {
@@ -4674,23 +4696,23 @@ function renderPool() {
   const pbCell = o => {
     const x = o.pullback;
     if (!x) return '<td class="pl-pb-cell lg"><span class="sm">日线待补齐</span></td>';
-    const ys = x.cs, lo = Math.min(...ys), hi = Math.max(...ys), points = ys.map((v, i) => `${(i * 156 / (ys.length - 1) + 2).toFixed(1)},${(hi === lo ? 14 : 25 - (v - lo) / (hi - lo) * 22).toFixed(1)}`).join(' ');
-    return `<td class="pl-pb-cell lg"><div class="pl-pb-title pb-${x.trend}">${esc(x.label)}</div><div class="pl-pb-meta">${x.streak ? `连跌 ${x.streak} 天` : '最近未续跌'} · 5日 ${pbPct(x.r5)}</div><svg class="pl-pb-spark pb-${x.trend}" viewBox="0 0 160 28" role="img" aria-label="近20个交易日前复权收盘走势"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg><span class="pl-pb-date">距20日收盘高点 ${pbPct(x.dd)}${pbRisk(o) ? ` · ${pbRisk(o)}` : ''}</span></td>`;
+    const ys = x.cs, lo = Math.min(...ys), hi = Math.max(...ys), points = ys.map((v, i) => `${(i * 148 / (ys.length - 1) + 6).toFixed(1)},${(hi === lo ? 14 : 22 - (v - lo) / (hi - lo) * 16).toFixed(1)}`).join(' ');
+    return `<td class="pl-pb-cell lg"><div class="pl-pb-title pb-${x.trend}">${esc(x.label)}</div><div class="pl-pb-meta">${poolMoveText(x)} · 5日 ${pbPct(x.r5)}</div><svg class="pl-pb-spark pb-${x.trend}" viewBox="0 0 160 28" role="img" aria-label="近20个交易日前复权收盘走势"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />${points.split(' ').map((point, i) => { const [cx, cy] = point.split(','), move = i ? ys[i] / ys[i - 1] - 1 : null, tone = move == null || Math.abs(move) <= 1e-7 ? 'flat' : move > 0 ? 'rise' : 'fall'; return `<circle class="pl-pb-dot ${tone}" cx="${cx}" cy="${cy}" r="${i === ys.length - 1 ? 2.6 : 1.9}"><title>${esc(x.dates[i])} · 前复权收盘 ${ys[i].toFixed(3)}${i ? ` · 较前日 ${pbPct(ys[i] / ys[i - 1] - 1)}` : ''}</title></circle>`; }).join('')}</svg><span class="pl-pb-date">距20日收盘高点 ${pbPct(x.dd)}${pbRisk(o) ? ` · ${pbRisk(o)}` : ''}</span></td>`;
   };
   const pbDetail = o => {
     const x = o.pullback;
     if (!x) return '<span class="sm">至少需要21个交易日日线;中期趋势需要65个交易日。</span>';
-    const rhythm = x.stage === 'steady' ? '前段回落后收涨,日内低点未继续降低,仅为一个交易日的初步企稳。' : x.stage === 'pull' ? '最近一个完整交易日仍在回落,尚未出现上述企稳组合。' : x.stage === 'weak' ? '收盘和20日均线在60日均线下方,60日均线也在下降。' : x.stage === 'rebound' ? '已从回调中回升,尚不能据此判断反弹会持续。' : '当前没有明显的回调企稳组合。';
+    const rhythm = x.stage === 'steady' ? '前段回落后收涨,日内低点未继续降低,仅为一个交易日的初步企稳。' : x.stage === 'pull' ? '最近一个完整交易日仍在回落,尚未出现上述企稳组合。' : x.stage === 'weak' ? '收盘和20日均线在60日均线下方,60日均线也在下降。' : x.stage === 'rebound' ? '已从回调中回升,尚不能据此判断反弹会持续。' : `${poolMoveText(x)},最近5个交易日${x.r5 >= 0 ? '上涨' : '下跌'} ${Math.abs(x.r5 * 100).toFixed(1)}%。`;
     const trend = x.trend === 'up' ? '中期趋势仍上行' : x.trend === 'weak' ? '中期趋势走弱' : x.trend === 'short' ? '中期趋势历史不足' : '中期趋势尚不明确';
     const gap = o.b1 > 0 && o.q?.price > 0 ? `现价${o.q.price > o.b1 ? `仍高于原买入线 ${pbPct(o.q.price / o.b1 - 1)}` : '已到原买入线以下'}。` : '';
-    return `<span class="pl-pb-detail"><b class="pl-pb-title pb-${x.trend}">${esc(x.label)}</b><span class="pl-pb-metrics"><span>连跌 <b>${x.streak}</b> 天</span><span>5日 <b>${pbPct(x.r5)}</b></span><span>距20日收盘高点 <b>${pbPct(x.dd)}</b></span></span><span class="sm">${trend}。${rhythm} ${pbRisk(o) ? `${pbRisk(o)}的原因仍需先复核。` : ''}${gap}</span><small class="sm">截至 ${x.date} 收盘 · 前复权 · 盘中当日不计入连跌${hmIn(Date.now(), 'Asia/Shanghai') < '15:05' && Number.isFinite(o.q?.chg) ? ` · 今日暂 ${pbPct(o.q.chg)}` : ''}${x.stale ? ' · 日线已过期,暂不作为回调观察信号' : ''}</small></span>`;
+    return `<span class="pl-pb-detail"><b class="pl-pb-title pb-${x.trend}">${esc(x.label)}</b><span class="pl-pb-metrics"><span><b>${poolMoveText(x)}</b></span><span>5日 <b>${pbPct(x.r5)}</b></span><span>距20日收盘高点 <b>${pbPct(x.dd)}</b></span></span><span class="sm">${trend}。${rhythm} ${pbRisk(o) ? `${pbRisk(o)}的原因仍需先复核。` : ''}${gap}</span><small class="sm">截至 ${x.date} 收盘 · 前复权 · 盘中当日不计入连跌${hmIn(Date.now(), 'Asia/Shanghai') < '15:05' && Number.isFinite(o.q?.chg) ? ` · 今日暂 ${pbPct(o.q.chg)}` : ''}${x.stale ? ' · 日线已过期,暂不作为回调观察信号' : ''}</small></span>`;
   };
   const COLS = ['名称', yHead, '<span title="越靠左表示历史指标位置偏低，不代表安全概率。买入线是模型参考价；执行还需核对风险、预算与计划条件。困境观察仅展示参考线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg" title="用前复权日线观察短期回落和中期趋势;点开看统计日期和依据">趋势回调</span>', '<span class="lg"><span title="点开股票看原因、财务质量、分批和网格">结论</span></span>'];
   const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + pbCell(o) + evalCell(o);
   const nc = COLS.length;
   const detail = o => {
     const li = (ok, t) => `<li class="${ok === true ? 'ok' : ok === false ? 'no' : 'na'}">${esc(t)}</li>`, act = o.act || { a: 'wait', t: '', d: '' };
-    const biz = poolBusiness(o, PC.f[o.k]?.v);
+    const biz = poolBusiness(o, PC.f[o.k]?.v), growth = poolProfitGrowth(o);
     const gs = o.cl.why.filter(w => GATE.has(w.key)), gp = gs.filter(w => w.ok === true), gu = gs.filter(w => w.ok == null && w.key !== 'dg');
     const ck = gs.filter(w => w.ok !== true).map(w => li(w.ok, w.t)).join('')
       + (gu.length ? li(null, `${gu.length} 项数据对不上,不能视为已通过风险筛选`) : gp.length ? li(true, `${gp.length === gs.length ? '现有风险筛选通过' : '其余已核实项通过'}:${gp.map(w => w.s).filter(Boolean).join('、')}`) : '')
@@ -4702,6 +4724,7 @@ function renderPool() {
         ${o.F > 0 ? `<div class="pl-plan-inline"><h5>建仓计划</h5>${entryPanel(o, false)}</div>` : ''}</div>
       <div><h5>价格与建仓条件</h5>
         <div class="pl-kv"><span>业务现状</span><span class="pl-biz">${biz.tags.map(x => `<b tabindex="0" class="${x.warn ? 'warn' : ''}" data-tip="${esc(x.tip)}">${esc(x.t)}</b>`).join('')}${biz.period ? biz.url ? `<a href="${esc(biz.url)}" target="_blank" rel="noopener noreferrer" title="查看业务描述依据,财务标签随财报更新">${esc(biz.period)} ↗</a>` : `<small>${esc(biz.period)}</small>` : ''}</span></div>
+        <div class="pl-kv"><span>收息与盈利</span><span class="pl-pb-detail"><span>股息率 <b>${o.yld ? pct(o.yld) : '—'}</b> · 单季扣非 <b>${esc(growth.text)}</b></span><small class="sm" title="${esc(growth.tip)}">${esc(growth.period)}${growth.cumulative ? ` · ${esc(growth.cumulative)}` : ''}</small></span></div>
         ${quarterReviewHtml(o)}
         <div class="pl-kv"><span>趋势回调</span>${pbDetail(o)}</div>
         <div class="pl-kv"><span>结论</span><span class="pl-ad"><span class="pl-ap ${o.cl.c === 'k' ? 'distress' : act.a}">${o.cl.c === 'k' ? '风险待复核' : (act.label || ACT[act.a])}</span><span>${esc(act.t)}</span>${act.d ? `<span class="sm">${esc(act.d)}</span>` : ''}</span></div>
@@ -4725,10 +4748,10 @@ function renderPool() {
   const actN = {}; for (const o of base) { const a = actKey(o); actN[a] = (actN[a] || 0) + 1; }
   if (p.act && !actN[p.act]) p.act = '';
   const evHead = `<span class="lg"><select class="pl-af${p.act ? ' on' : ''}" data-plact title="按结论筛选"><option value="">结论 · 全部</option>${Object.keys(ACTF).filter(a => actN[a]).map(a => `<option value="${a}"${p.act === a ? ' selected' : ''}>${ACTF[a]} ${actN[a]}</option>`).join('')}</select></span>`;
-  const pbFilters = { all: '全部状态', watch: '上升中回调', steady: '初步企稳', streak: '连跌≥3天', weak: '趋势走弱' };
+  const pbFilters = { all: '全部状态', watch: '上升中回调', steady: '回落后收涨', streak: '连跌≥3天', weak: '趋势走弱' };
   if (!(p.pbFilter in pbFilters)) p.pbFilter = 'all';
   const pbMatch = (o, mode) => mode === 'all' || (!!o.pullback && !o.pullback.stale && (mode === 'watch' ? o.pullback.watch && !pbRisk(o) : mode === 'steady' ? o.pullback.trend !== 'short' && o.pullback.stage === 'steady' && !pbRisk(o) : mode === 'streak' ? o.pullback.streak >= 3 : o.pullback.trend === 'weak'));
-  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${[['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']].map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、初步企稳筛选先排除有风险、待验证和困境观察;交易仍按风险与预算条件复核。</small></div>`;
+  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${[['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']].map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、回落后收涨筛选先排除有风险、待验证和困境观察;交易仍按风险与预算条件复核。</small></div>`;
   const rows = base.filter(o => (!p.act || actKey(o) === p.act) && pbMatch(o, p.pbFilter)).sort((a, b) => {
     if (['r5', 'streak', 'dd'].includes(p.pbSort)) {
       const av = a.pullback && !a.pullback.stale ? a.pullback[p.pbSort] : null, bv = b.pullback && !b.pullback.stale ? b.pullback[p.pbSort] : null;

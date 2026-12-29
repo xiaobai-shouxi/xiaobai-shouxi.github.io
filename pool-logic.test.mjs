@@ -31,6 +31,8 @@ const code = [
   grab('sgOf'),
   grab('fwdAdj'),
   grab('poolPullback'),
+  grab('poolMoveText'),
+  grab('poolProfitGrowth'),
   grab('poolTier'),
   grab('poolEntryGuard'),
   grab('gambPrice'),
@@ -42,7 +44,7 @@ const code = [
   grab('poolBusiness'),
   'const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);',
 ].join('\n');
-const fns = new Function('QuarterFinance', `${code}\nreturn { sgOf, fwdAdj, poolPullback, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness, poolEntryGuard };`)(QuarterFinance);
+const fns = new Function('QuarterFinance', `${code}\nreturn { sgOf, fwdAdj, poolPullback, poolMoveText, poolProfitGrowth, poolTier, gambPrice, distressAct, yieldLadder, dayAmp, gridOn, poolBusiness, poolEntryGuard };`)(QuarterFinance);
 
 const pbBars = prices => prices.map((p, i) => [new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), p + .05, p - .05, p]);
 const pbRun = (rows, evs = [], live = false, today = rows.at(-1)[0]) => fns.poolPullback(rows, evs, today, live);
@@ -233,4 +235,25 @@ test('下方运行取更低均线,缺乏高点数据时不虚构脱节信号', (
   assert.equal(fns.poolEntryGuard(entryFixture({ hi52: undefined })).high, false);
   assert.equal(fns.poolEntryGuard(entryFixture({ ma52: undefined })).cap, null);
   assert.equal(fns.poolEntryGuard(entryFixture({ sm: 1.2 })).cap, null);
+});
+
+ test('上涨和平收直接描述现象,不再统称未续跌', () => {
+  const up = pbRun(pbBars(Array.from({length:80}, (_,i)=>10+i*.1)));
+  assert.equal(up.riseStreak,79); assert.equal(fns.poolMoveText(up),'连涨 79 天');
+  assert.equal(up.label,'创20日收盘新高');
+  const flat = pbRun(pbBars(Array(80).fill(10)));
+  assert.equal(fns.poolMoveText(flat),'收平 79 天');
+  assert.equal(up.dates.length,up.cs.length);
+});
+ test('上涨中断后重新计算连涨天数', () => {
+  const ps=Array(80).fill(10);ps.splice(-5,5,9,9.1,9.2,9.3,9.4);
+  const x=pbRun(pbBars(ps));assert.equal(x.riseStreak,4);assert.equal(x.streak,0);
+  assert.equal(fns.poolMoveText(x),'连涨 4 天');
+});
+
+test('盈利摘要标明单季和累计口径,负基数显示扭亏而非增长百分比', () => {
+ const o={quarter:{ready:true,cumulative:'前三季度累计',latest:{label:'2026年第3季度单季',data:{kf:{ready:true,base:10,current:12,yoy:20,cumulative:35}}}}};
+ const g=fns.poolProfitGrowth(o);assert.equal(g.text,'+20.0%');assert.match(g.cumulative,/累计/);assert.match(g.period,/单季/);
+ o.quarter.latest.data.kf.base=-10;assert.equal(fns.poolProfitGrowth(o).text,'扭亏');
+ assert.equal(fns.poolProfitGrowth({}).text,'单季待核实');
 });
