@@ -787,9 +787,9 @@
   .pl-biz a { text-decoration: none; }
   .pl-biz a:hover { color: var(--text); text-decoration: underline; }
   .pl-pb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
-  .pl-pb-tools > b { margin-right: 4px; font-size: 13px; }
+  .pl-af[data-pltrend] { width: 148px; }
   .pl-pb-tools select { margin-left: auto; width: auto; font-size: 12px; }
-  .pl-pb-tools small { flex-basis: 100%; color: var(--muted-2); font-size: 12px; }
+  .pl-pb-tools small { order: -1; flex: 1; color: var(--muted-2); font-size: 12px; }
   .pl-pb-cell { min-width: 190px; text-align: left !important; }
   .pl-pb-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
   .pl-pb-title.pb-up { color: #6ee7b7; } .pl-pb-title.pb-weak { color: #fca5a5; }
@@ -4670,7 +4670,6 @@ function buildPool() {
     }
     if (hit('[data-pltab]')) { p.tab = hit('[data-pltab]').dataset.pltab; p.open = ''; poolQ = $('#plQ').value = ''; save(); return renderPool(); }
     if (hit('[data-plsort]')) { const dir = +hit('[data-plsort]').dataset.dir; p.ysort = p.ysort === dir ? 0 : dir; p.pbSort = ''; save(); return renderPool(); }
-    if (hit('[data-pbfilter]')) { p.pbFilter = hit('[data-pbfilter]').dataset.pbfilter; save(); return renderPool(); }
     if (hit('[data-plgo]')) { PC.cool = 0; PC.bad = {}; poolMsg = ''; poolT = 0; return poolRefresh(true); }
     if (hit('[data-plrefresh]')) return poolRefresh(true);
     if (hit('[data-plchg]')) {
@@ -4859,9 +4858,7 @@ function renderPool() {
     const gap = o.b1 > 0 && o.q?.price > 0 ? `现价${o.q.price > o.b1 ? `仍高于原买入线 ${pbPct(o.q.price / o.b1 - 1)}` : '已到原买入线以下'}。` : '';
     return `<span class="pl-pb-detail"><b class="pl-pb-title pb-${x.trend}">${esc(x.label)}</b><span class="pl-pb-metrics"><span><b>${poolMoveText(x)}</b></span><span>5日 <b>${pbPct(x.r5)}</b></span><span>距20日收盘高点 <b>${pbPct(x.dd)}</b></span></span><span class="sm">${trend}。${rhythm} ${pbRisk(o) ? `${pbRisk(o)}的原因仍需先复核。` : ''}${gap}</span><small class="sm">截至 ${x.date} 收盘 · 前复权 · 盘中当日不计入连跌${hmIn(Date.now(), 'Asia/Shanghai') < '15:05' && Number.isFinite(o.q?.chg) ? ` · 今日暂 ${pbPct(o.q.chg)}` : ''}${x.stale ? ' · 日线已过期,暂不作为回调观察信号' : ''}</small></span>`;
   };
-  const COLS = ['名称', yHead, '<span title="越靠左表示历史指标位置偏低，不代表安全概率。买入线是模型参考价；执行还需核对风险、预算与计划条件。困境观察仅展示参考线">综合位置<span class="lg"> · 买入线</span></span>', '<span class="lg" title="用前复权日线观察短期回落和中期趋势;点开看统计日期和依据">趋势回调</span>', '<span class="lg"><span title="点开股票看原因、财务质量、分批和网格">结论</span></span>'];
   const rowOf = o => nmCell(o) + yCell(o) + posCell(o) + pbCell(o) + evalCell(o);
-  const nc = COLS.length;
   const detail = o => {
     const li = (ok, t) => `<li class="${ok === true ? 'ok' : ok === false ? 'no' : 'na'}">${esc(t)}</li>`, act = o.act || { a: 'wait', t: '', d: '' };
     const biz = poolBusiness(o, PC.f[o.k]?.v), growth = poolProfitGrowth(o);
@@ -4905,7 +4902,7 @@ function renderPool() {
   if (!(p.pbFilter in pbFilters)) p.pbFilter = 'all';
   const pbMatch = (o, mode) => mode === 'all' || (!!o.pullback && !o.pullback.stale && (mode === 'watch' ? o.pullback.watch && !pbRisk(o) : mode === 'steady' ? o.pullback.trend !== 'short' && o.pullback.stage === 'steady' && !pbRisk(o) : mode === 'streak' ? o.pullback.streak >= 3 : o.pullback.trend === 'weak'));
   const trendSorts = [['', '默认顺序'], ['r5', '5日跌幅优先'], ['streak', '连跌天数优先'], ['dd', '高点回撤优先']];
-  const pbTools = `<div class="pl-pb-tools"><b>趋势回调</b>${Object.entries(pbFilters).map(([k, v]) => `<button type="button" class="chip${p.pbFilter === k ? ' active' : ''}" data-pbfilter="${k}">${v} <span>${base.filter(o => pbMatch(o, k)).length}</span></button>`).join('')}<select data-pbsort aria-label="趋势回调排序">${trendSorts.map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、回落后收涨筛选先排除有风险、待验证和困境观察;交易仍按风险与预算条件复核。</small></div>`;
+  const pbTools = `<div class="pl-pb-tools"><select data-pbsort aria-label="趋势回调排序">${trendSorts.map(([k, v]) => `<option value="${k}"${(p.pbSort || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select><small>只观察已完成交易日,剔除除息送转影响。上升中回调、回落后收涨筛选先排除有风险、待验证和困境观察;交易仍按风险与预算条件复核。</small></div>`;
   const rows = base.filter(o => (!p.act || actKey(o) === p.act) && pbMatch(o, p.pbFilter)).sort((a, b) => {
     if (['r5', 'streak', 'dd'].includes(p.pbSort)) {
       const av = a.pullback && !a.pullback.stale ? a.pullback[p.pbSort] : null, bv = b.pullback && !b.pullback.stale ? b.pullback[p.pbSort] : null;
@@ -4916,7 +4913,6 @@ function renderPool() {
     return useFocus ? POOL_FOCUS.indexOf(a.code) - POOL_FOCUS.indexOf(b.code) : useFav ? p.fav.indexOf(a.code) - p.fav.indexOf(b.code) : rkOf(a) - rkOf(b) || (b.pct ?? -1) - (a.pct ?? -1);
   });
   const tr = o => `<tr data-k="${o.k}" class="${p.open === o.k ? 'on' : ''}${o.cl.c === 'r' ? ' risk' : ''}${o.cl.c === 'd' ? ' gap' : ''}${o.cl.shine ? ' turn' : ''}">${rowOf(o)}</tr>${p.open === o.k ? detail(o) : ''}`;
-  const tbody = rows.map(tr).join('');
   const favN = xs => xs.filter(o => favOn.has(o.code)).length;
   const groups = [['all', '全部', all], ['g', '重点关注', focus], ['fav', '我的收藏', favList]];
   if (heldXs.length) groups.push(['hold', '持仓股', heldXs]);
@@ -4924,9 +4920,16 @@ function renderPool() {
   const option = (id, label, selected) => `<option value="${esc(id)}"${id === selected ? ' selected' : ''}>${esc(label)}</option>`;
   const sortKey = p.ysort === -1 ? 'yieldDesc' : p.ysort === 1 ? 'yieldAsc' : p.pbSort;
   const mobileSorts = [...trendSorts, ['yieldDesc', '股息率从高到低'], ['yieldAsc', '股息率从低到高']];
+  const trendOptions = allLabel => Object.entries(pbFilters).map(([id, name]) => {
+    const count = base.filter(o => pbMatch(o, id)).length;
+    return option(id, (id === 'all' ? allLabel : name) + ' ' + count, p.pbFilter);
+  }).join('');
+  const trendHead = `<span class="lg"><select class="pl-af${p.pbFilter === 'all' ? '' : ' on'}" data-pltrend aria-label="趋势回调筛选">${trendOptions('趋势回调 · 全部')}</select></span>`;
+  const COLS = ['名称', yHead, '<span title="越靠左表示历史指标位置偏低，不代表安全概率。买入线是模型参考价；执行还需核对风险、预算与计划条件。困境观察仅展示参考线">综合位置<span class="lg"> · 买入线</span></span>', trendHead, evHead];
+  const nc = COLS.length;
   const mobileFilters = `<div class="pl-mobile-filters">
     <label><select data-plgroup aria-label="股票分组">${qn ? '<option disabled selected>搜索结果</option>' : ''}${groups.map(([id, name, xs]) => option(id, name + ' ' + xs.length, qn ? null : p.tab)).join('')}</select></label>
-    <label><select data-pltrend aria-label="趋势筛选">${Object.entries(pbFilters).map(([id, name]) => option(id, (id === 'all' ? '全部趋势' : name) + ' ' + base.filter(o => pbMatch(o, id)).length, p.pbFilter)).join('')}</select></label>
+    <label><select data-pltrend aria-label="趋势筛选">${trendOptions('全部趋势')}</select></label>
     <label><select data-plact aria-label="结论筛选">${actOptions}</select></label>
     <label><select data-pbsort aria-label="股票排序">${mobileSorts.map(([id, name]) => option(id, name, sortKey)).join('')}</select></label>
   </div>`;
@@ -4955,8 +4958,8 @@ function renderPool() {
   const conc = !qn && p.tab === 'all' ? `<div class="pl-conc">${concLine('重点关注行业分布', gs, 5)}${concLine('计划条件满足', all.filter(o => o.act?.a === 'buy'), 3)}</div>` : '';
   const table = `<div class="box pl-list">
       <div class="sec-h"><span class="pl-count">筛选结果 · ${rows.length} 只</span><span class="pl-ttl">${qn ? `搜索「${esc(poolQ.trim())}」` : p.tab === 'g' ? '重点关注' : p.tab === 'fav' ? '我的收藏' : p.tab === 'all' ? '全部' : p.tab === 'hold' ? '持仓股' : esc(p.tab)} ${rows.length} 只${useFav || !favN(rows) ? '' : ` ·<span class="pl-star">★</span>${favN(rows)} 只`}</span><small>${useFav ? '这里是你点亮 ★ 的股票，再点一次就移出。执行仍需核对右侧结论与预算，不会因收藏放宽条件' : useFocus ? '这页仍是同花顺高息股分组。点名字前的 ☆ 加入我的收藏。执行仍需核对右侧结论与预算，名单不代表买入建议' : '重点关注 = 死雷和活雷都没有、财务评分 ≥65、综合位置 ≤40%、利差分位 ≥20%。点名字前的 ☆ 加入我的收藏。⚠ 困境观察 = 已触发现有观察项,不看买入线,暂停新增投入，先复核业务风险。◇ 待验证 = 数据还没齐'}</small>${changes}<button type="button" class="pl-help" aria-label="股票池与筛选说明">?</button></div>
-      ${mobileFilters}${pbTools}${rows.length ? `<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg"') ? ' lg' : ''}">${i === nc - 1 ? evHead : h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div>`
-        : `<div class="empty">${base.length && p.pbFilter !== 'all' ? '当前范围内没有符合这个回调状态的股票,可切回「全部状态」' : qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
+      ${mobileFilters}${pbTools}<div class="tbl-wrap"><table class="pl-tbl"><thead><tr>${COLS.map((h, i) => `<th class="${i >= 1 ? 'ct' : ''}${i === nc - 1 ? ' pl-evh' : ''}${h.startsWith('<span class="lg"') ? ' lg' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>
+      ${rows.length ? '' : `<div class="empty">${base.length && p.pbFilter !== 'all' ? '没有符合条件的股票，可切回全部趋势' : qn ? `没找到和「${esc(poolQ.trim())}」相关的公司,可以试试代码或行业名` : p.tab === 'fav' ? '还没有收藏。在任意列表里点名字前的 ☆，点亮就进到这里' : pend.length ? '数据还在加载,稍等' : '这个行业暂时没有标的'}</div>`}${conc}
     </div>`;
 
   /* 类别否决项仪表盘 */
