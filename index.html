@@ -4239,29 +4239,69 @@ const POOL_BUSINESS = {
 };
 function poolBusiness(o, fin) {
   const q = fin?.qs?.[0], tags = [], known = v => typeof v === 'number' && Number.isFinite(v);
-  const add = (t, tip, warn = false) => { if (tags.length < 3) tags.push({ t, tip, warn }); };
+  const add = (t, tip, warn = false) => { tags.push({ t, tip, warn }); };
   if (!q?.d) return { tags: [{ t: '财报待补齐', tip: '最新财报未加载,暂不概括业务现状。' }], period: '', url: '' };
   if (daysBetween(q.d, TODAY) > 200) return { tags: [{ t: '财报待更新', tip: `目前财报截至 ${q.d},不据此描述当前经营。` }], period: q.nm || q.d, url: '' };
   const quarter = o.quarter || QuarterFinance.analyze(fin, TODAY), latest = quarter.latest;
   if (!latest || !quarter.ready) add('单季资料待核实', quarter.detail || '单季资料尚未补齐，不能用累计同比代替。', true);
   else {
     const {rev, np, kf} = latest.data;
-    const title = kf.current < 0 ? '单季扣非亏损' : kf.base <= 0 ? '单季扣非扭亏' : kf.yoy < 0 ? '单季扣非承压' : '单季扣非增长';
-    add(title, quarter.detail, kf.current < 0 || kf.yoy < 0);
-    if (rev.yoy < 0 && rev.cumulative >= 0 || kf.yoy < 0 && kf.cumulative >= 0) add('累计与单季背离', quarter.detail, true);
-    else if (np.ready && np.cumulative < 0 && np.yoy > 0) add('单季归母恢复增长', quarter.detail);
-    else if (np.ready && kf.ready && np.yoy != null && kf.yoy != null && (np.yoy < 0) !== (kf.yoy < 0)) add('归母与扣非分歧', quarter.detail, true);
+    const {detail} = quarter;
+    const now = fin.reports?.find(r => r.d === latest.d);
+    const prior = fin.reports?.find(r => r.d === (+latest.d.slice(0, 4) - 1) + latest.d.slice(4));
+    const change = (name, rate) => {
+      if (!known(rate)) return;
+      const value = Math.abs(rate);
+      const amount = String(+value.toFixed(value < 1 ? 1 : 0));
+      add(name + (value < .1 ? '近持平' : (rate > 0 ? '+' : '−') + amount + '%'), detail, rate < 0);
+    };
+    const profit = (key, name) => {
+      const current = now?.[key], base = prior?.[key];
+      if (known(current) && current < 0) add(name + '亏损', detail, true);
+      else if (known(base) && base <= 0) {
+        if (current > 0) add(name + (base < 0 ? '扭亏' : '盈利'), detail);
+      } else change(name, latest.data[key].cumulative);
+    };
+    const rates = [rev.cumulative, np.cumulative, kf.cumulative];
+    const comparable = ['np','kf'].every(key => now?.[key] > 0 && prior?.[key] > 0);
+    const split = known(np.cumulative) && known(kf.cumulative) &&
+      (Math.sign(np.cumulative) !== Math.sign(kf.cumulative) || Math.abs(np.cumulative - kf.cumulative) >= 15);
+    if (comparable && !split && rates.every(v => known(v) && v > 0)) add('营收利润双增', detail);
+    else if (comparable && !split && rates.every(v => known(v) && v < 0)) add('营收利润双降', detail, true);
+    else {
+      profit('kf', '扣非');
+      if (split || !comparable || !known(kf.cumulative)) profit('np', '归母');
+      if (!split) change('营收', rev.cumulative);
+    }
+
+    // 一季报累计与单季相同。后续只提示转向、亏损或扭亏。
+    if (latest.q > 1) {
+      const reversed = m => known(m.yoy) && known(m.cumulative) && m.yoy * m.cumulative < 0;
+      if (kf.current < 0) add('单季扣非亏损', detail, true);
+      else if (kf.base < 0 && kf.current > 0) add('单季扣非扭亏', detail);
+      else if (reversed(kf) && reversed(rev) && reversed(np) && rev.yoy * kf.yoy > 0 && np.yoy * kf.yoy > 0)
+        add(kf.yoy < 0 ? '单季营收利润双降' : '单季营收利润双增', detail, kf.yoy < 0);
+      else if (reversed(kf)) change('单季扣非', kf.yoy);
+      else if (reversed(rev)) change('单季营收', rev.yoy);
+      else if (reversed(np)) change('单季归母', np.yoy);
+    }
   }
   // 现金和分红风险优先展示,不被业务亮点挤掉。金融股不使用经营现金流覆盖率。
   if (o.t !== 'fin' && known(o.cfT) && o.cfT < .8) add('现金流偏弱', `按现有口径,滚动12个月经营现金流/最近财年分红为 ${o.cfT.toFixed(2)} 倍,低于0.8倍。`, true);
   else if (known(o.dgY?.v) && o.dgY.v < -.1) add('分红收缩', `${o.dgY.y}财年分红总额估算同比 ${(o.dgY.v * 100).toFixed(1)}%,使用现有股本修正口径。`, true);
   const note = POOL_BUSINESS[o.code], active = note?.d === q.d;
+  if (o.bank && o.aq) {
+    const direction = o.aq.a?.at(-1);
+    const label = direction === '↓' ? '资产质量走弱' : direction === '↑' ? '资产质量改善' : '资产质量稳';
+    add(label, o.cat?.t || '按不良率和拨备覆盖率变化判断。', direction === '↓');
+  }
   if (active) for (const [t, tip] of note.tags) add(t, tip);
-  if (o.bank && o.aq) add(o.cat?.ok === false ? '资产质量走弱' : '资产质量尚稳', `最新不良率 ${o.aq.npl.toFixed(2)}%,拨备覆盖率 ${o.aq.cov.toFixed(2)}%。${o.cat?.ok === false ? '触发现有连续恶化规则。' : '未触发现有连续恶化规则,不代表已检查全部银行风险。'}`, o.cat?.ok === false);
-  if (o.t !== 'fin' && known(o.cfT) && o.cfT >= 1) add('现金覆盖分红', `按现有口径,滚动12个月经营现金流约为最近财年分红的 ${o.cfT.toFixed(2)} 倍;尚未扣除资本开支。`);
-  if (latest?.data.rev.ready) add(latest.data.rev.yoy < 0 ? '单季营收下降' : '单季营收未下降', quarter.detail, latest.data.rev.yoy < 0);
-  if (known(o.yld) && o.yld >= .05) add('高股息', `按现有静态口径,股息率 ${(o.yld * 100).toFixed(2)}%;不代表未来分红承诺。`);
   if (!tags.length) add('经营数据待补', '现有数据不足以概括业务,暂不生成判断。');
+  // 超出四条时先保留风险，再按原有顺序展示。
+  while (tags.length > 4) {
+    const index = tags.findLastIndex(tag => !tag.warn);
+    tags.splice(index < 0 ? tags.length - 1 : index, 1);
+  }
   return { tags, period: q.nm || q.d, url: active ? note.url : '' };
 }
 function poolQuality(o, fin, dg5, pr) {
