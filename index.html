@@ -781,6 +781,7 @@
   .pl-kv > span:first-child { color: var(--muted-2); }
   .pl-biz { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .pl-biz b { padding: 2px 8px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--card-2); color: var(--text); font-size: 12px; font-weight: 600; line-height: 20px; cursor: help; }
+  .pl-biz .cumulative { display: inline-flex; flex-wrap: wrap; gap: 2px; }
   .pl-biz b.warn { color: #fca5a5; border-color: rgba(248,113,113,.2); }
   .pl-biz small, .pl-biz a { color: var(--muted-2); font-size: 11px; }
   .pl-biz a { text-decoration: none; }
@@ -4354,15 +4355,17 @@ function poolBusiness(o, fin) {
     }
 
     // 一季报累计与单季相同。后续只提示转向、亏损或扭亏。
+    for (const tag of tags) tag.cumulative = true;
     if (latest.q > 1) {
+      const season = ['一季度', '二季度', '三季度', '四季度'][latest.q - 1];
       const reversed = m => known(m.yoy) && known(m.cumulative) && m.yoy * m.cumulative < 0;
-      if (kf.current < 0) add('单季扣非亏损', detail, true);
-      else if (kf.base < 0 && kf.current > 0) add('单季扣非扭亏', detail);
+      if (kf.current < 0) add(season + '扣非亏损', detail, true);
+      else if (kf.base < 0 && kf.current > 0) add(season + '扣非扭亏', detail);
       else if (reversed(kf) && reversed(rev) && reversed(np) && rev.yoy * kf.yoy > 0 && np.yoy * kf.yoy > 0)
-        add(kf.yoy < 0 ? '单季营收利润双降' : '单季营收利润双增', detail, kf.yoy < 0);
-      else if (reversed(kf)) change('单季扣非', kf.yoy);
-      else if (reversed(rev)) change('单季营收', rev.yoy);
-      else if (reversed(np)) change('单季归母', np.yoy);
+        add(kf.yoy < 0 ? season + '营收利润双降' : season + '营收利润双增', detail, kf.yoy < 0);
+      else if (reversed(kf)) change(season + '扣非', kf.yoy);
+      else if (reversed(rev)) change(season + '营收', rev.yoy);
+      else if (reversed(np)) change(season + '归母', np.yoy);
     }
   }
   // 现金和分红风险优先展示,不被业务亮点挤掉。金融股不使用经营现金流覆盖率。
@@ -4380,6 +4383,10 @@ function poolBusiness(o, fin) {
   while (tags.length > 4) {
     const index = tags.findLastIndex(tag => !tag.warn);
     tags.splice(index < 0 ? tags.length - 1 : index, 1);
+  }
+  if (tags[0]?.cumulative) {
+    const period = ['一季度', '上半年', '前三季', '全年'][latest.q - 1];
+    tags[0].t = period + ' ' + tags[0].t;
   }
   return { tags, period: q.nm || q.d, url: active ? note.url : '' };
 }
@@ -4863,6 +4870,10 @@ function renderPool() {
   const detail = o => {
     const li = (ok, t) => `<li class="${ok === true ? 'ok' : ok === false ? 'no' : 'na'}">${esc(t)}</li>`, act = o.act || { a: 'wait', t: '', d: '' };
     const biz = poolBusiness(o, PC.f[o.k]?.v), growth = poolProfitGrowth(o);
+    const bizTag = x => `<b tabindex="0" class="${x.warn ? 'warn' : ''}" data-tip="${esc(x.tip)}">${esc(x.t)}</b>`;
+    const cumulative = biz.tags.filter(x => x.cumulative).map(bizTag).join('');
+    const bizLabels = (cumulative ? `<span class="cumulative">${cumulative}</span>` : '') +
+      biz.tags.filter(x => !x.cumulative).map(bizTag).join('');
     const gs = o.cl.why.filter(w => GATE.has(w.key)), gp = gs.filter(w => w.ok === true), gu = gs.filter(w => w.ok == null && w.key !== 'dg');
     const ck = gs.filter(w => w.ok !== true).map(w => li(w.ok, w.t)).join('')
       + (gu.length ? li(null, `${gu.length} 项数据对不上,不能视为已通过风险筛选`) : gp.length ? li(true, `${gp.length === gs.length ? '现有风险筛选通过' : '其余已核实项通过'}:${gp.map(w => w.s).filter(Boolean).join('、')}`) : '')
@@ -4873,7 +4884,7 @@ function renderPool() {
         <p class="hint">按现价 ${o.q?.price ? px(o.q.price) : '—'} 计算${o.t === 'cyc' ? '；周期股按现有额度限制' : ''}。</p>
         ${o.F > 0 ? `<div class="pl-plan-inline"><h5>建仓计划</h5>${entryPanel(o, false)}</div>` : ''}</div>
       <div><h5>价格与建仓条件</h5>
-        <div class="pl-kv"><span>业务现状</span><span class="pl-biz">${biz.tags.map(x => `<b tabindex="0" class="${x.warn ? 'warn' : ''}" data-tip="${esc(x.tip)}">${esc(x.t)}</b>`).join('')}${biz.period ? biz.url ? `<a href="${esc(biz.url)}" target="_blank" rel="noopener noreferrer" title="查看业务描述依据,财务标签随财报更新">${esc(biz.period)} ↗</a>` : `<small>${esc(biz.period)}</small>` : ''}</span></div>
+        <div class="pl-kv"><span>业务现状</span><span class="pl-biz">${bizLabels}${biz.period ? biz.url ? `<a href="${esc(biz.url)}" target="_blank" rel="noopener noreferrer" title="查看业务描述依据,财务标签随财报更新">${esc(biz.period)} ↗</a>` : `<small>${esc(biz.period)}</small>` : ''}</span></div>
         <div class="pl-kv"><span>收息与盈利</span><span class="pl-pb-detail"><span>股息率 <b>${o.yld ? pct(o.yld) : '—'}</b> · 单季扣非 <b>${esc(growth.text)}</b></span><small class="sm" title="${esc(growth.tip)}">${esc(growth.period)}${growth.cumulative ? ` · ${esc(growth.cumulative)}` : ''}</small></span></div>
         ${quarterReviewHtml(o)}
         <div class="pl-kv"><span>趋势回调</span>${pbDetail(o)}</div>

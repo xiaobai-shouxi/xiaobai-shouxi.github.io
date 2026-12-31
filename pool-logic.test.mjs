@@ -91,7 +91,7 @@ const bizFin = (q = {}) => ({ quarterVersion: QuarterFinance.VERSION, reports: Q
 const bizAt = new Function('QuarterFinance', code.replace(`const TODAY = ${JSON.stringify(TODAY)};`, 'const TODAY = "2026-12-28";') + '\nreturn poolBusiness;')(QuarterFinance);
 test('业务摘要优先揭示累计增长与单季下滑，不改变原有对象', () => {
   const o = { code: 'test', cfT: 2 }, before = structuredClone(o), b = bizAt(o,bizFin());
-  assert.equal(b.tags[0].t, '营收利润双增'); assert.equal(b.tags[1].t, '单季营收利润双降');
+  assert.equal(b.tags[0].t, '前三季 营收利润双增'); assert.equal(b.tags[1].t, '三季度营收利润双降');
   assert.match(b.tags[0].tip, /-14.98%/); assert.match(b.tags[0].tip, /前三季度累计/);
   assert.deepEqual(o,before); assert.ok(b.tags.length<=4);
 });
@@ -100,7 +100,7 @@ test('累计与单季同向时合并经营表现，银行只补充资产质量',
   const quarter = QuarterFinance.analyze(fin, '2026-12-28');
   for (const metric of Object.values(quarter.latest.data)) metric.yoy = 11;
   const bank = {quarter, bank:true, t:'fin', aq:{a:['→','→']}, yld:.06};
-  assert.deepEqual(bizAt(bank, fin).tags.map(x => x.t), ['营收利润双增','资产质量稳']);
+  assert.deepEqual(bizAt(bank, fin).tags.map(x => x.t), ['前三季 营收利润双增','资产质量稳']);
 });
 test('现金流风险不会被业务亮点挤掉', () => {
   const b=bizAt({code:'002746',cfT:.54},bizFin());
@@ -124,7 +124,7 @@ test('金融股不使用普通企业的现金流覆盖标签', () => {
 test('圣农显示累计归母下滑与单季恢复增长，原公告来源保留', () => {
   const rows=JSON.parse(readFileSync(new URL('./test-fixtures/002299.SZ-quarters.json',import.meta.url),'utf8'));
   const f={...bizFin(),reports:QuarterFinance.normalize(rows)}, b=bizAt({code:'002299'},f);
-  assert.deepEqual(b.tags.map(x=>x.t),['扣非+36%','归母−30%','单季归母+23%','深加工放量']);
+  assert.deepEqual(b.tags.map(x=>x.t),['前三季 扣非+36%','归母−30%','三季度归母+23%','深加工放量']);
   const risky = bizAt({code:'002299',cfT:.5},f);
   assert.equal(risky.tags.length,4);
   assert.ok(risky.tags.some(x => x.t === '现金流偏弱'));
